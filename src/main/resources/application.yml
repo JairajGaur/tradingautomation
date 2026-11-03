@@ -268,22 +268,40 @@ app:
   # (and the /api/notifications/test endpoint). For a channel, set the chat id to
   # @channelname (public) or a -100... id (private) and make the bot a channel admin.
   notifications:
-    enabled: true                    # turn on when token + chat id are set
+    enabled: false                    # turn on when token + chat id are set
     channel: "TELEGRAM"
     telegram-bot-token: "${TELEGRAM_BOT_TOKEN:}"
     telegram-chat-id: "${TELEGRAM_CHAT_ID:}"
     # Native macOS desktop banner on EVERY fired alert (in ADDITION to Telegram). Master
     # toggle for the feature — flip to false to switch it off. No-op on non-mac/headless.
-    desktop-enabled: true
+    desktop-enabled: false
     desktop-sound: "Ping"            # macOS sound name (Ping/Glass/Hero/...); blank = silent
     # Multiple alerts in one tick coalesce into ONE banner, each alert on its own line.
+
+  # Account-level same-day option liquidation, independent of strategy/alert switches.
+  # Runs weekdays in New York time. Set enabled: false to disable.
+  expiry-close:
+    enabled: true
+    start: "15:45"
+    end: "16:00"
+    poll-ms: 5000
+    journal: ".run/expiry-close.properties"
+    # Same-day expiry premium returns, weekdays 09:30–16:00 ET.
+    # Profit is strictly above the configured target; loss includes its threshold. Excludes fees.
+    pnl-enabled: true
+    take-profit-pct: 100
+    # This percentage-loss check stays active after breakeven, including SL failures.
+    stop-loss-pct: -10
+    # At +20% or better, amend an existing closing SL to entry premium; preserve TP.
+    breakeven-enabled: true
+    breakeven-trigger-pct: 20
 
   # ── Market alerts (pluggable; posted to the notification channel) ─────────
   # One scheduler ticks every minute; each ENABLED alert runs on its OWN scan-minutes
   # cadence over universe.txt, reusing the shared market-data cache (no separate fetch).
   # Each alert has its own message-prefix. Deduped (posted only when state changes).
   alerts:
-    enabled: true
+    enabled: false
     # ST+ADX changes at most per M5 bar → scan every 5 min. BULLISH when Supertrend is UP
     # and ADX recommends BUY; BEARISH when Supertrend is DOWN and ADX recommends SELL.
     st-adx:
@@ -338,13 +356,13 @@ app:
       st-slope-accept-flip: true    # false = pure slope-only (original behaviour)
       st-slope-flip-bars: 2         # scan the last N completed ST bars for an in-direction flip
       up:
-        enabled: true
+        enabled: false
         scan-minutes: 2        # break + EMA on M5 (poll every 5 min)
         message-prefix: "ORB UP - "
         # Optional: own channel for UP breaks. Blank → inherits orb.telegram-chat-id above.
         telegram-chat-id: "${TELEGRAM_ORB_UP_CHAT_ID:}"
       down:
-        enabled: true
+        enabled: false
         scan-minutes: 2
         message-prefix: "ORB DOWN - "
         # Optional: own channel for DOWN breaks. Blank → inherits orb.telegram-chat-id above.
@@ -404,7 +422,7 @@ app:
     #      volume INCREASING (recent-half avg > older-half avg over `volume-lookback` bars).
     # Fires a single UP signal per qualifying OCC. Polled every minute.
     option-vol-st:
-      enabled: true
+      enabled: false
       timeframe: "M1"                      # option ST + EMA + volume timeframe (native: M1/M5/M15/...)
 
       # Option Supertrend direction and optional rising streak.
@@ -517,7 +535,7 @@ app:
   # Inspect it (no trading wiring) via:
   #   GET /api/llm/analyze/{ticker}?fact=...&fact=...
   llm:
-    enabled: true                   # opt-in; set false to disable the whole layer
+    enabled: false                   # opt-in; set false to disable the whole layer
     base-url: "http://localhost:11434"
     model: "qwen3:8b"               # fast decision-maker. Use qwen3:14b for deeper review.
     generate-path: "/api/generate"
@@ -542,7 +560,7 @@ app:
   # (ST + ADX + volume trend + fast EMAs + position in the day's range) — never raw
   # bars — so the briefing stays small. Bars read via BarDataManager (configured sessions).
   alert-review:
-    enabled: true                   # opt-in; set false to disable the whole pipeline
+    enabled: false                   # opt-in; set false to disable the whole pipeline
     model: "qwen3:14b"              # deeper model — off the critical path, latency OK.
                                     #   blank → fall back to app.llm.model (qwen3:8b)
     m15-bars: 80                    # swing/structure context
