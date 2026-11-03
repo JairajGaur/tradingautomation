@@ -1,0 +1,251 @@
+//@version=6
+indicator("Stock Vol ST — signals + pivots", overlay = true, max_lines_count = 10, max_labels_count = 10)
+// Stock-only adaptation. Base indicators follow the standard chart timeframe/session.
+signalMode = input.string("Early", "Signal mode", options = ["Early", "Confirmed"], group = "Entry timing")
+earlyWindow = input.int(3, "Early trigger window (chart bars)", minval = 1, maxval = 20, group = "Entry timing")
+earlyMode = signalMode == "Early"
+useST = input.bool(true, "Stock ST", group = "Stock signal rules")
+useRise = input.bool(true, "Stock ST rising (Confirmed mode)", group = "Stock signal rules")
+riseBars = input.int(1, "Rising comparisons", minval = 1, group = "Stock signal rules")
+stLength = input.int(7, "Stock ST ATR length", minval = 1, group = "Stock signal rules")
+stFactor = input.float(2, "Stock ST factor", minval = 0.1, group = "Stock signal rules")
+useAbove = input.bool(true, "Stock close versus EMA", group = "Stock signal rules")
+emaPeriod = input.int(20, "Stock EMA period", minval = 1, group = "Stock signal rules")
+aboveBars = input.int(2, "Closes on directional side of EMA (Confirmed mode)", minval = 1, group = "Stock signal rules")
+useVolume = input.bool(false, "Stock volume filter", group = "Stock signal rules")
+volumeFloor = input.int(500, "Session volume floor", minval = 0, group = "Stock signal rules")
+volumeWindow = input.int(10, "Volume lookback", minval = 1, group = "Stock signal rules")
+useCap = input.bool(false, "Stock range / ATR cap", group = "Stock signal rules")
+maxATR = input.float(3, "Maximum range / ATR", minval = 0, group = "Stock signal rules")
+useEMA = input.bool(true, "Stock EMA confirmation", group = "Stock rules")
+fast = input.int(9, "Fast EMA", minval = 1, group = "Stock rules")
+slow = input.int(20, "Slow EMA", minval = 1, group = "Stock rules")
+emaTF = input.timeframe("30", "Additional stock EMA timeframe", group = "Stock rules")
+useHigherST = input.bool(true, "Stock higher ST confirmation", group = "Stock rules")
+stTF1 = input.timeframe("5", "Stock ST timeframe 1", group = "Stock rules")
+stTF2 = input.timeframe("15", "Stock ST timeframe 2", group = "Stock rules")
+useHA = input.bool(true, "Stock HA direction", group = "Stock rules")
+haTF = input.timeframe("15", "Stock HA timeframe", group = "Stock rules")
+usePivot = input.bool(true, "Pivot clearance filter", group = "Pivots")
+minRoom = input.float(0.5, "Minimum room / stock ATR", minval = 0, group = "Pivots")
+showPivots = input.bool(true, "Show daily levels", group = "Pivots")
+pivotLabelOffset = input.int(12, "Pivot label offset (bars)", minval = 1, maxval = 100, group = "Pivots")
+pivotWidth = input.int(2, "Pivot line width", minval = 1, maxval = 5, group = "Pivots")
+showSignalBars = input.bool(true, "Color signal candles", group = "Signal appearance")
+showSupertrend = input.bool(true, "Show Supertrend", group = "Signal appearance")
+showEMA600 = input.bool(true, "Show EMA 600", group = "Signal appearance")
+
+if not chart.is_standard
+    runtime.error("Use a standard time-based stock chart.")
+
+// Lower confirmation settings are promoted to the chart timeframe.
+chartSeconds = timeframe.in_seconds()
+f_effectiveTF(string configured) =>
+    timeframe.in_seconds(configured) > chartSeconds ? configured : timeframe.period
+emaEffectiveTF = f_effectiveTF(emaTF)
+stEffectiveTF1 = f_effectiveTF(stTF1)
+stEffectiveTF2 = f_effectiveTF(stTF2)
+haEffectiveTF = f_effectiveTF(haTF)
+emaOffset = timeframe.in_seconds(emaEffectiveTF) > chartSeconds ? 1 : 0
+stOffset1 = timeframe.in_seconds(stEffectiveTF1) > chartSeconds ? 1 : 0
+stOffset2 = timeframe.in_seconds(stEffectiveTF2) > chartSeconds ? 1 : 0
+haOffset = timeframe.in_seconds(haEffectiveTF) > chartSeconds ? 1 : 0
+// Daily pivots on intraday/daily charts; prior chart-bar pivots above daily.
+pivotTF = chartSeconds > timeframe.in_seconds("1D") ? timeframe.period : "1D"
+
+// Same sticky bands and DOWN initialization as the Java calculator.
+f_st(int length, float factor) =>
+    atr = ta.atr(length)
+    upper = hl2 + factor * atr
+    lower = hl2 - factor * atr
+    upper := na(upper[1]) or upper < upper[1] or close[1] > upper[1] ? upper : upper[1]
+    lower := na(lower[1]) or lower > lower[1] or close[1] < lower[1] ? lower : lower[1]
+    var int direction = 0
+    direction := na(atr) ? 0 : direction[1] == 1 ? (close < lower ? -1 : 1) : (close > upper ? 1 : -1)
+    [direction == 1 ? lower : upper, direction]
+
+f_stockSignal() =>
+    [line, direction] = f_st(stLength, stFactor)
+    ema = ta.ema(close, emaPeriod)
+    bool rising = true
+    bool falling = true
+    for i = 0 to riseBars - 1
+        rising := rising and not na(line[i + 1]) and line[i] > line[i + 1]
+        falling := falling and not na(line[i + 1]) and line[i] < line[i + 1]
+    bool above = true
+    bool below = true
+    for i = 0 to aboveBars - 1
+        above := above and not na(ema[i]) and close[i] >= ema[i]
+        below := below and not na(ema[i]) and close[i] <= ema[i]
+    var float sessionVolume = 0
+    newDay = ta.change(time("D")) != 0
+    sessionVolume := newDay or barstate.isfirst ? volume : sessionVolume + volume
+    half = math.max(1, int(math.floor(volumeWindow / 2)))
+    recent = ta.sma(volume, half)
+    older = ta.sma(volume, half)[volumeWindow - half]
+    volOK = (volumeFloor == 0 or sessionVolume >= volumeFloor) and (volumeWindow < 2 or recent > older)
+    atr = ta.atr(stLength)
+    capOK = maxATR <= 0 or (not na(atr) and atr > 0 and math.round((high - low) / atr * 10000) / 10000 <= maxATR)
+    longOK = not na(close) and (not useST or (direction == 1 and (earlyMode or not useRise or rising))) and (not useAbove or (earlyMode ? not na(ema) and close >= ema : above)) and (not useVolume or volOK) and (not useCap or capOK)
+    shortOK = not na(close) and (not useST or (direction == -1 and (earlyMode or not useRise or falling))) and (not useAbove or (earlyMode ? not na(ema) and close <= ema : below)) and (not useVolume or volOK) and (not useCap or capOK)
+    [longOK, shortOK, time_close]
+
+f_confirmedST(int offset) =>
+    [line, direction] = f_st(3, 3)
+    direction[offset]
+
+stock = syminfo.tickerid
+rth = ticker.new(syminfo.prefix, syminfo.ticker, session.regular)
+// Base series run directly on chart OHLCV and therefore follow its session setting.
+emaFast = ta.ema(close, fast)
+emaSlow = ta.ema(close, slow)
+// lookahead must be a fixed enum, not a series-valued conditional.
+// Request confirmed higher-frame data separately; select results afterwards.
+[hFastConfirmed, hSlowConfirmed] = request.security(stock, emaEffectiveTF, [ta.ema(close, fast)[1], ta.ema(close, slow)[1]], lookahead = barmerge.lookahead_on)
+hFast = emaOffset == 1 ? hFastConfirmed : emaFast
+hSlow = emaOffset == 1 ? hSlowConfirmed : emaSlow
+chartSTDirection = f_confirmedST(0)
+stConfirmed1 = request.security(stock, stEffectiveTF1, f_confirmedST(1), lookahead = barmerge.lookahead_on)
+stConfirmed2 = request.security(stock, stEffectiveTF2, f_confirmedST(1), lookahead = barmerge.lookahead_on)
+direction1 = stOffset1 == 1 ? stConfirmed1 : chartSTDirection
+direction2 = stOffset2 == 1 ? stConfirmed2 : chartSTDirection
+[haOpenConfirmed, haCloseConfirmed] = request.security(ticker.heikinashi(stock), haEffectiveTF, [open[1], close[1]], lookahead = barmerge.lookahead_on)
+[haOpenChart, haCloseChart] = request.security(ticker.heikinashi(stock), timeframe.period, [open, close], lookahead = barmerge.lookahead_off)
+haOpen = haOffset == 1 ? haOpenConfirmed : haOpenChart
+haClose = haOffset == 1 ? haCloseConfirmed : haCloseChart
+[baseLong, baseShort, baseTime] = f_stockSignal()
+[stockSTLine, stockSTDirection] = f_st(stLength, stFactor)
+stockEMA600 = ta.ema(close, 600)
+[priorH, priorL, priorC] = request.security(rth, pivotTF, [high[1], low[1], close[1]], lookahead = barmerge.lookahead_on)
+stockATR = ta.atr(14)
+p = (priorH + priorL + priorC) / 3
+s1 = 2 * p - priorH
+r1 = 2 * p - priorL
+s2 = p - (priorH - priorL)
+r2 = p + (priorH - priorL)
+
+f_clearance(bool bullish) =>
+    float next = na
+    for level in array.from(s2, s1, p, r1, r2)
+        if bullish ? level >= close : level <= close
+            next := na(next) ? level : bullish ? math.min(next, level) : math.max(next, level)
+    valid = not na(p) and not na(stockATR) and stockATR > 0
+    valid and (na(next) or math.abs(next - close) >= minRoom * stockATR)
+
+longRoom = f_clearance(true)
+shortRoom = f_clearance(false)
+inRTH = not timeframe.isintraday or not na(time(timeframe.period, "0930-1600:23456", "America/New_York"))
+bull = not na(emaFast) and not na(emaSlow) and emaFast > emaSlow
+bear = not na(emaFast) and not na(emaSlow) and emaFast < emaSlow
+// Evaluate edge detection on every bar. Never wait indefinitely for a late continuation.
+emaCrossUp = ta.crossover(emaFast, emaSlow)
+emaCrossDown = ta.crossunder(emaFast, emaSlow)
+stFlipUp = stockSTDirection == 1 and stockSTDirection[1] == -1
+stFlipDown = stockSTDirection == -1 and stockSTDirection[1] == 1
+longTriggerAge = ta.barssince(emaCrossUp or (useST and stFlipUp))
+shortTriggerAge = ta.barssince(emaCrossDown or (useST and stFlipDown))
+longFresh = not na(longTriggerAge) and longTriggerAge < earlyWindow
+shortFresh = not na(shortTriggerAge) and shortTriggerAge < earlyWindow
+longEMAOK = not useEMA or hFast > hSlow
+shortEMAOK = not useEMA or hFast < hSlow
+longHigherSTOK = not useHigherST or (direction1 == 1 and direction2 == 1)
+shortHigherSTOK = not useHigherST or (direction1 == -1 and direction2 == -1)
+longHAOK = not useHA or haClose > haOpen
+shortHAOK = not useHA or haClose < haOpen
+// Early uses chart timing only; Confirmed preserves the previous all-frame gates.
+longTimingOK = earlyMode ? longFresh : longEMAOK and longHigherSTOK and longHAOK
+shortTimingOK = earlyMode ? shortFresh : shortEMAOK and shortHigherSTOK and shortHAOK
+longReady = inRTH and bull and baseLong and baseTime == time_close and longTimingOK and (not usePivot or longRoom)
+shortReady = inRTH and bear and baseShort and baseTime == time_close and shortTimingOK and (not usePivot or shortRoom)
+// Last plotted direction persists across EMA resets and session boundaries.
+var int lastSignalDirection = 0
+var bool longConsumed = false
+var bool shortConsumed = false
+bool upSignal = false
+bool downSignal = false
+if barstate.isconfirmed
+    // Equality/opposition breaks an episode; unavailable values preserve consumed state.
+    if not na(emaFast) and not na(emaSlow)
+        if not bull
+            longConsumed := false
+        if not bear
+            shortConsumed := false
+    upSignal := longReady and not longConsumed and lastSignalDirection != 1
+    downSignal := shortReady and not shortConsumed and lastSignalDirection != -1
+    if upSignal
+        longConsumed := true
+        lastSignalDirection := 1
+    if downSignal
+        shortConsumed := true
+        lastSignalDirection := -1
+
+plot(showEMA600 ? stockEMA600 : na, "EMA 600", color.orange, linewidth = 2)
+
+// Plot the same stock Supertrend used by the base signal rules (defaults: 7 / 2).
+plot(showSupertrend and stockSTDirection == 1 ? stockSTLine : na, "Supertrend Up", color.lime, linewidth = 2, style = plot.style_linebr)
+plot(showSupertrend and stockSTDirection == -1 ? stockSTLine : na, "Supertrend Down", color.red, linewidth = 2, style = plot.style_linebr)
+
+// Restored second arrow style: large directional arrows with BUY/SELL text.
+plotshape(upSignal, title = "Bullish", style = shape.arrowup, location = location.belowbar, color = color.lime, size = size.large, text = "BUY", textcolor = color.lime)
+plotshape(downSignal, title = "Bearish", style = shape.arrowdown, location = location.abovebar, color = color.red, size = size.large, text = "SELL", textcolor = color.red)
+barcolor(showSignalBars ? (upSignal ? color.lime : downSignal ? color.red : na) : na)
+// Keep exact values in the Data Window; horizontal objects draw the current levels.
+plot(showPivots ? p : na, "P", color.yellow, display = display.data_window)
+plot(showPivots ? r1 : na, "R1", color.red, display = display.data_window)
+plot(showPivots ? r2 : na, "R2", color.red, display = display.data_window)
+plot(showPivots ? s1 : na, "S1", color.lime, display = display.data_window)
+plot(showPivots ? s2 : na, "S2", color.lime, display = display.data_window)
+alertcondition(upSignal, "Bullish signal", "Stock Vol ST: bullish on {{ticker}} at {{close}}")
+alertcondition(downSignal, "Bearish signal", "Stock Vol ST: bearish on {{ticker}} at {{close}}")
+var table status = table.new(position.top_right, 1, 1)
+if barstate.islast
+    message = not inRTH ? "Outside US regular session" : na(baseTime) ? "Waiting for stock data" : longConsumed and bull ? "Bullish episode already signaled" : shortConsumed and bear ? "Bearish episode already signaled" : "Waiting for all enabled stock filters"
+    if inRTH and not (longConsumed and bull) and not (shortConsumed and bear)
+        if bull
+            message := lastSignalDirection == 1 ? "Last signal BUY: waiting for a qualifying SELL" : not baseLong ? "Bullish: waiting for chart ST / EMA / optional volume or ATR" : earlyMode and not longFresh ? "Bullish: waiting for a fresh chart trigger" : not earlyMode and not longEMAOK ? "Bullish: waiting for higher EMA" : not earlyMode and not longHigherSTOK ? "Bullish: waiting for higher ST" : not earlyMode and not longHAOK ? "Bullish: waiting for HA" : usePivot and not longRoom ? "Bullish: insufficient pivot room / data" : "Bullish setup ready at bar close"
+        else if bear
+            message := lastSignalDirection == -1 ? "Last signal SELL: waiting for a qualifying BUY" : not baseShort ? "Bearish: waiting for chart ST / EMA / optional volume or ATR" : earlyMode and not shortFresh ? "Bearish: waiting for a fresh chart trigger" : not earlyMode and not shortEMAOK ? "Bearish: waiting for higher EMA" : not earlyMode and not shortHigherSTOK ? "Bearish: waiting for higher ST" : not earlyMode and not shortHAOK ? "Bearish: waiting for HA" : usePivot and not shortRoom ? "Bearish: insufficient pivot room / data" : "Bearish setup ready at bar close"
+        else
+            message := "Waiting for chart EMA direction"
+    effectiveInfo = "Mode: " + signalMode + " | Chart: " + timeframe.period + " | EMA: " + emaEffectiveTF + " | ST: " + stEffectiveTF1 + "/" + stEffectiveTF2 + " | HA: " + haEffectiveTF + " | Pivots: " + pivotTF
+    timingInfo = earlyMode ? "Entry: chart flip/cross within " + str.tostring(earlyWindow) + " bars; higher confirmations bypassed" : "Entry: all enabled higher confirmations required"
+    table.cell(status, 0, 0, message + "\n" + effectiveInfo + "\n" + timingInfo, text_color = color.white, bgcolor = color.new(color.black, 25))
+
+// Five current-session horizontal rays, with readable level names and prices.
+// Update existing objects instead of accumulating one set on every candle.
+var pivotLines = array.new_line(5)
+var pivotLabels = array.new_label(5)
+levels = array.from(r2, r1, p, s1, s2)
+names = array.from("R2 • Resistance 2", "R1 • Resistance 1", "P • " + (chartSeconds > timeframe.in_seconds("1D") ? "Prior-bar Pivot" : "Daily Pivot"), "S1 • Support 1", "S2 • Support 2")
+colors = array.from(color.red, color.red, color.yellow, color.lime, color.lime)
+dailySessionStart = timestamp("America/New_York", year(time, "America/New_York"), month(time, "America/New_York"), dayofmonth(time, "America/New_York"), 9, 30)
+sessionStart = timeframe.isintraday ? dailySessionStart : time
+if barstate.islast
+    for i = 0 to 4
+        level = array.get(levels, i)
+        levelColor = array.get(colors, i)
+        levelLine = array.get(pivotLines, i)
+        levelLabel = array.get(pivotLabels, i)
+        if showPivots and not na(level)
+            if na(levelLine)
+                levelLine := line.new(sessionStart, level, sessionStart + 60000, level, xloc = xloc.bar_time, extend = extend.right)
+                array.set(pivotLines, i, levelLine)
+            line.set_xy1(levelLine, sessionStart, level)
+            line.set_xy2(levelLine, sessionStart + 60000, level)
+            line.set_color(levelLine, levelColor)
+            line.set_width(levelLine, pivotWidth)
+            line.set_style(levelLine, i == 2 ? line.style_solid : line.style_dashed)
+            if na(levelLabel)
+                levelLabel := label.new(bar_index + pivotLabelOffset, level, "", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_left, size = size.normal)
+                array.set(pivotLabels, i, levelLabel)
+            label.set_xy(levelLabel, bar_index + pivotLabelOffset, level)
+            label.set_text(levelLabel, array.get(names, i) + "  " + str.tostring(level, format.mintick))
+            label.set_color(levelLabel, levelColor)
+            label.set_textcolor(levelLabel, i == 0 or i == 1 ? color.white : color.black)
+        else
+            if not na(levelLine)
+                line.delete(levelLine)
+                array.set(pivotLines, i, na)
+            if not na(levelLabel)
+                label.delete(levelLabel)
+                array.set(pivotLabels, i, na)
