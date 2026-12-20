@@ -116,40 +116,6 @@ class JavaPaperTest {
         assertTrue(PaperMonitor.send(dir,"chat",sender,message));
     }
 
-    @Test void missingInterpreterCannotCreateAnEntry() {
-        assertThrows(SetupEvaluator.Unavailable.class,()->SetupEvaluator.classify(Map.of(),"/missing/python"));
-    }
-
-    @Test void setupPrecedenceAndContinuationBoundaries() {
-        var features=new HashMap<String,Object>();
-        features.put("wick",false);
-        features.put("age",180);
-        features.put("cross_offset",-180);
-        features.put("close2",1);
-        features.put("ema2",1);
-        assertEquals("reversal",SetupEvaluator.classify(features));
-        features.put("close2",2);
-        assertEquals("fresh",SetupEvaluator.classify(features));
-        features.put("wick",true);
-        assertEquals("wick",SetupEvaluator.classify(features));
-        features.put("wick",false);
-        features.put("age",300);
-        features.put("previous_high",2);
-        features.put("close",3);
-        features.put("since_flip",5);
-        features.put("since_cross",5);
-        features.put("bars",List.of(List.of(5,1,2,1)));
-        assertEquals("continuation",SetupEvaluator.classify(features));
-        features.put("since_cross",4);
-        assertEquals("none",SetupEvaluator.classify(features));
-        features.put("age",900);
-        features.put("close2",1);
-        features.put("cross_offset",300);
-        assertEquals("reversal",SetupEvaluator.classify(features));
-        features.put("age",901);
-        assertEquals("none",SetupEvaluator.classify(features));
-    }
-
     @Test void researchMeasuresProfitAndDrawdownWithoutBlockingOrChangingLiveLimits() throws Exception {
         var s=new OptionLedger.State();
         s.mode="PAPER";

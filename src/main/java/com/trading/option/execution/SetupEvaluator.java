@@ -1,63 +1,47 @@
 package com.trading.option.execution;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import java.io.*;
-import java.nio.charset.StandardCharsets;
-import java.util.Map;
-import java.util.concurrent.TimeUnit;
+import com.trading.model.Candle;
+import java.math.BigDecimal;
+import java.util.List;
 
-/** Only numeric features and the validated rejection flag cross this boundary. */
+/** Pure classification of completed bars. The caller applies the enabled setup list afterward. */
 final class SetupEvaluator {
-    private static final ObjectMapper JSON = new ObjectMapper();
-    private static final String PYTHON = System.getenv().getOrDefault("OPTIONS_EVALUATOR_PYTHON","python3");
-    private static volatile String script;
+    private SetupEvaluator() {}
 
-    static final class Unavailable extends IllegalStateException {
-        Unavailable(Exception cause) { super("Setup evaluation unavailable, new signals blocked",cause); }
+    static boolean rejection(BigDecimal open, BigDecimal high, BigDecimal low, BigDecimal close,
+                             BigDecimal resistance, BigDecimal ema600, BigDecimal latest,
+                             BigDecimal interveningHigh) {
+        var wick = high.subtract(open);
+        var body = open.subtract(close);
+        return high.compareTo(resistance) > 0 && resistance.compareTo(close) > 0
+                && close.compareTo(ema600) > 0 && body.signum() >= 0
+                && wick.compareTo(body.add(body)) >= 0
+                && wick.add(wick).compareTo(high.subtract(low)) >= 0
+                && latest.compareTo(low) < 0 && interveningHigh.compareTo(high) <= 0;
     }
 
-    private static String script() throws IOException {
-        if (script==null) {
-            try(var in=SetupEvaluator.class.getResourceAsStream("/options/evaluate.py")) {
-                if(in==null) throw new IOException("Missing setup evaluator resource");
-                script=new String(in.readAllBytes(),StandardCharsets.UTF_8);
+    static String classify(boolean wick, List<Candle> bars, BigDecimal[] ema20, int flip, int cross) {
+        if (wick) return "wick";
+        int n = bars.size() - 1;
+        var current = bars.get(n);
+        long flipTime = bars.get(flip).timestamp().getEpochSecond();
+        long age = current.timestamp().getEpochSecond() - flipTime;
+        long separation = Math.abs(bars.get(cross).timestamp().getEpochSecond() - flipTime);
+
+        // Reversal takes precedence when both timing windows match.
+        if (age > 0 && age <= 900 && separation <= 300
+                && bars.get(n - 2).close().compareTo(ema20[n - 2]) <= 0) return "reversal";
+        if (age > 0 && age <= 180 && separation <= 180) return "fresh";
+
+        if (age >= 300 && current.close().compareTo(bars.get(n - 1).high()) > 0) {
+            // Only offsets 2 through 5, at or after both the flip and the crossover.
+            int first = Math.max(n - 5, Math.max(flip, cross));
+            for (int i = n - 2; i >= first; i--) {
+                var pullback = bars.get(i);
+                if (pullback.low().compareTo(ema20[i]) <= 0
+                        && current.close().compareTo(pullback.high()) > 0) return "continuation";
             }
         }
-        return script;
-    }
-
-    static String classify(Map<String,?> features) {
-        return classify(features,PYTHON);
-    }
-
-    static String classify(Map<String,?> features,String interpreter) {
-        Process child=null;
-        try {
-            byte[] request=JSON.writeValueAsBytes(features);
-            if(request.length>3500) throw new IOException("Unexpected evaluator input size");
-            var command=new ProcessBuilder(interpreter,"-I","-S","-B","-c",script());
-            command.environment().clear();
-            command.directory(new File(System.getProperty("java.io.tmpdir")));
-            command.redirectError(ProcessBuilder.Redirect.DISCARD);
-            child=command.start();
-            try(var input=child.getOutputStream()) { input.write(request); }
-            if(!child.waitFor(2,TimeUnit.SECONDS) || child.exitValue()!=0)
-                throw new IOException("Setup evaluator timed out or failed");
-            String result;
-            try(var output=child.getInputStream()) {
-                result=new String(output.readNBytes(32),StandardCharsets.US_ASCII);
-            }
-            boolean wick="underlying".equals(features.get("kind")) || Boolean.TRUE.equals(features.get("wick"));
-            if(!result.matches(wick?"(none|wick)\\n":"(none|reversal|fresh|continuation)\\n"))
-                throw new IOException("Invalid evaluator label");
-            return result.strip();
-        } catch(InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new Unavailable(interrupted);
-        } catch(IOException failure) {
-            throw new Unavailable(failure);
-        } finally {
-            if(child!=null && child.isAlive()) child.destroyForcibly();
-        }
+        return "none";
     }
 }

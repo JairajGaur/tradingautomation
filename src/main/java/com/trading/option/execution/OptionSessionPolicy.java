@@ -24,18 +24,6 @@ final class OptionSessionPolicy {
         String prefix="app.option-execution.";
         return OptionEngine.Rules.from(key->env.getProperty(prefix+key));
     }
-    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
-    void verifyEvaluator() {
-        // Missing Python must never stop supervision of existing broker positions.
-        var log=org.slf4j.LoggerFactory.getLogger(OptionSessionPolicy.class);
-        try {
-            var sample=Map.of("wick",false,"age",120,"cross_offset",60,"close2",2,"ema2",1);
-            if(!"fresh".equals(SetupEvaluator.classify(sample))) throw new IllegalStateException();
-            log.info("Options setup evaluator verified. Java worker mode={}",brokerEnabled?"BROKER":"PAPER");
-        } catch(RuntimeException failure) {
-            log.error("Options evaluator self-check failed. Check the Python 3 interpreter and packaged evaluator.");
-        }
-    }
 
     @GetMapping("/policy")
     Map<String,String> policy() {

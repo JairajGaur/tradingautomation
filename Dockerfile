@@ -41,9 +41,9 @@ WORKDIR /app
 # aligning the OS/container TZ keeps shell timestamps and any native time in sync.
 ENV TZ=America/New_York
 
-# curl serves the healthcheck. Only the bundled setup classifier uses Python 3.
+# curl serves the healthcheck.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl python3 \
+    && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
 # Run as a non-root user.

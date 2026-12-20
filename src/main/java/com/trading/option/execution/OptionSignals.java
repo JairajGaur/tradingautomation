@@ -154,10 +154,8 @@ final class OptionSignals {
             var intervening=stock.subList(end+1,n+1).stream().map(Candle::high)
                     .max(BigDecimal::compareTo).orElseThrow();
             var ema=EmaCalculator.calculate(stock.subList(0,end+1).stream().map(Candle::close).toList(),600);
-            var label=SetupEvaluator.classify(Map.of("kind","underlying","open",open.open(),
-                    "close",last.close(),"high",high,"low",low,"resistance",resistance,
-                    "latest",current.close(),"intervening_high",intervening,"ema600",ema));
-            if ("wick".equals(label)) return open.timestamp();
+            if (SetupEvaluator.rejection(open.open(), high, low, last.close(), resistance, ema,
+                    current.close(), intervening)) return open.timestamp();
         }
         return null;
     }
@@ -198,15 +196,7 @@ final class OptionSignals {
         if (cross==0 || fast[n].compareTo(slow[n])<=0 || slow[n].compareTo(slow[n-1])<=0
                 || b.close().compareTo(slow[n])<=0 || bars.get(n-1).close().compareTo(slow[n-1])<=0) return null;
         var at=bars.get(flip).timestamp();
-        long age=time.getEpochSecond()-at.getEpochSecond();
-        var recent=new ArrayList<List<?>>();
-        for(int j=n-2;j>=n-5;j--)
-            recent.add(List.of(n-j,bars.get(j).low(),bars.get(j).high(),slow[j]));
-        var setup=SetupEvaluator.classify(Map.of("wick",wick!=null,"age",age,
-                "cross_offset",bars.get(cross).timestamp().getEpochSecond()-at.getEpochSecond(),
-                "close2",bars.get(n-2).close(),"ema2",slow[n-2],"close",b.close(),
-                "previous_high",bars.get(n-1).high(),"since_flip",n-flip,"since_cross",n-cross,
-                "bars",recent));
+        var setup=SetupEvaluator.classify(wick!=null, bars, slow, flip, cross);
         if (!limits.setups.contains(setup)) return null;
         String key=setup+"-"+(wick!=null ? wick : at);
         var limit=ema20Entry ? entryLimit(slow[n],b.close()) : b.close();

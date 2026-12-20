@@ -357,8 +357,6 @@ abstract class OptionEngine {
                                 state.missingStopLines++;
                                 continue;
                             }
-                        } catch (SetupEvaluator.Unavailable unavailable) {
-                            throw unavailable;
                         } catch (RuntimeException invalid) {
                             // Bad candles for one strike must not suppress the remaining strikes.
                             state.gaps++;
@@ -368,8 +366,7 @@ abstract class OptionEngine {
                             signals.add(signal);
                     }
                 }
-            } catch(SetupEvaluator.Unavailable failure) { throw failure; }
-            catch(RuntimeException unavailable) { state.gaps++; }
+            } catch(RuntimeException unavailable) { state.gaps++; }
         }
         signals.sort(Comparator.comparingLong(OptionSignals.Signal::volume).reversed()
                 .thenComparing(OptionSignals.Signal::symbol));
