@@ -6,11 +6,6 @@
 <button id="paper-switch" type="button" role="switch" aria-label="Paper trading" disabled>Paper trading · Checking…</button>
 <span id="paper-message" role="status"></span>
 </div>
-<details id="limits"><summary><strong>Play symbols &amp; guardrails</strong><span id="scope">{{mode}} settings</span><em id="source"></em></summary>
-<p>Changes apply from the next {{mode}} cycle, including exit checks on open positions. Existing targets and journal balances stay in place. Saved changes override startup values for this journal.</p>
-<form autocomplete="off" id="settings">
-<footer><button type="submit">Save changes</button><button type="button" id="reset" class="secondary">Restore startup values</button><output role="status"></output></footer>
-</form></details>
 <details id="notifications-panel"><summary><strong>Notifications &amp; alerts</strong><span id="notif-scope"></span></summary>
 <p>Changes take effect immediately without restart. Telegram and desktop delivery are suppressed while disabled. Alert evaluation still runs in the background.</p>
 <form autocomplete="off" id="notif-settings">
@@ -29,6 +24,11 @@
 <label><input type="checkbox" name="option-vol-st-enabled"> Option Vol ST</label>
 </fieldset>
 <footer><button type="submit">Save notification settings</button><output role="status" id="notif-status"></output></footer>
+</form></details>
+<details id="limits"><summary><strong>Play symbols &amp; guardrails</strong><span id="scope">{{mode}} settings</span><em id="source"></em></summary>
+<p>Changes apply from the next {{mode}} cycle, including exit checks on open positions. Existing targets and journal balances stay in place. Saved changes override startup values for this journal.</p>
+<form autocomplete="off" id="settings">
+<footer><button type="submit">Save changes</button><button type="button" id="reset" class="secondary">Restore startup values</button><output role="status"></output></footer>
 </form></details>
 <script nonce="{{nonce}}">
 'use strict';
