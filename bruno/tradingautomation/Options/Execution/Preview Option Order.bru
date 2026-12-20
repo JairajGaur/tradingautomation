@@ -1,0 +1,47 @@
+meta {
+  name: Preview Option Order
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/options/execution/preview
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{optionExecutionToken}}
+}
+
+headers {
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "symbol": "{{optionSymbol}}",
+    "limit": {{optionPremium}}
+  }
+}
+
+script:pre-request {
+  if (!/^http:\/\/(localhost|127\.0\.0\.1):[0-9]{1,5}$/.test(bru.getEnvVar('baseUrl'))) {
+    throw new Error('Use a loopback baseUrl for option execution.');
+  }
+  if (!/^(SPY|QQQ|IWM)[0-9]{6}[CP][0-9]{8}$/.test(bru.getEnvVar('optionSymbol'))) {
+    throw new Error('Set optionSymbol to a same-day SPY, QQQ or IWM OCC symbol.');
+  }
+
+  const premium = String(bru.getEnvVar('optionPremium'));
+  if (!/^(0|1|2)(\.[0-9]{1,2})?$/.test(premium) || Number(premium) < 0.20 || Number(premium) > 2) {
+    throw new Error('Set optionPremium to a number from 0.20 to 2.00.');
+  }
+}
+
+docs {
+  Calculate a plan using the same-day OCC symbol and limit premium per share. No order is submitted.
+
+  Set optionExecutionToken as a secret in the selected Bruno environment. Use the application bearer token, never broker credentials.
+}

@@ -1,0 +1,32 @@
+meta {
+  name: Emergency Options Halt
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/api/options/execution/halt
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{optionExecutionToken}}
+}
+
+headers {
+  Accept: application/json
+}
+
+script:pre-request {
+  if (!/^http:\/\/(localhost|127\.0\.0\.1):[0-9]{1,5}$/.test(bru.getEnvVar('baseUrl'))) {
+    throw new Error('Use a loopback baseUrl for option execution.');
+  }
+  if (bru.getEnvVar('confirmOptionsHalt') !== 'HALT') {
+    throw new Error('Emergency halt requires explicit confirmation.');
+  }
+}
+
+docs {
+  Persist the HALT file. With supervision and liquidation enabled, this can close a position. Confirm the result at the broker. Set confirmOptionsHalt to HALT only for an intentional request, then clear it.
+}

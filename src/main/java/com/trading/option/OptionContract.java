@@ -26,6 +26,26 @@ public record OptionContract(
         Moneyness moneyness
 ) {
 
+    /** Nearest listed strike (higher on ties), then walk outwards on this side only. */
+    public static java.util.List<OptionContract> nearby(java.util.List<String> symbols, String root,
+            LocalDate date, Type side, BigDecimal spot, int depth) {
+        var strikes = new java.util.TreeSet<BigDecimal>();
+        for (String symbol : symbols) {
+            var c = parse(symbol);
+            if (root.equals(c.underlying()) && date.equals(c.expiry()) && side == c.type()
+                    && c.strike().signum() > 0 && of(root,date,side,c.strike(),null).occSymbol().equals(symbol))
+                strikes.add(c.strike());
+        }
+        if (strikes.isEmpty()) return java.util.List.of();
+        var lo = strikes.floor(spot);
+        var hi = strikes.ceiling(spot);
+        var atm = hi == null || lo != null && spot.subtract(lo).compareTo(hi.subtract(spot)) < 0 ? lo : hi;
+        var ladder = side == Type.CALL ? strikes.tailSet(atm,true) : strikes.headSet(atm,true).descendingSet();
+        return ladder.stream().limit(depth+1L).map(k -> of(root,date,side,k,
+                k.compareTo(spot)==0 ? Moneyness.ATM :
+                (k.compareTo(spot)>0)==(side==Type.CALL) ? Moneyness.OTM : Moneyness.ITM)).toList();
+    }
+
     public enum Type {
         CALL('C'), PUT('P');
         private final char code;

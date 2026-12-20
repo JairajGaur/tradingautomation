@@ -1,0 +1,258 @@
+package com.trading.option.execution;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.trading.broker.BrokerResponse;
+import com.trading.option.OptionContract;
+import com.trading.webull.WebullV3Client;
+import java.math.BigDecimal;
+import java.util.*;
+
+/** Keep option legs out of the EQUITY-only OrderRequest translator. */
+final class WebullOptionOrders extends OptionBroker {
+    private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger(WebullOptionOrders.class);
+    private final WebullV3Client client;
+    private final String account;
+    // This adapter is scoped to one reconciliation cycle. Webull assigns its own
+    // group ID. All legs of a ticket must consistently identify the same group.
+    private final Map<String,String> groups=new HashMap<>();
+    WebullOptionOrders(WebullV3Client client, String account) {
+        this.client = client;
+        this.account = account;
+    }
+
+    private static Map<String,Object> legOrder(OptionContract c, String id, String role, BigDecimal price) {
+        boolean buy = role.equals("MASTER");
+        boolean stop = role.equals("STOP_LOSS");
+        String side = buy ? "BUY" : "SELL";
+        var leg = Map.of("side", side, "quantity", "1", "symbol", c.underlying(),
+                "market", "US", "instrument_type", "OPTION", "option_type", c.type().name(),
+                "strike_price", c.strike().toPlainString(), "option_expire_date", c.expiry().toString());
+        Map<String,Object> order = new LinkedHashMap<>();
+        order.put("client_order_id", id);
+        order.put("combo_type", role);
+        order.put("symbol", c.underlying());
+        order.put("instrument_type", "OPTION");
+        order.put("option_strategy", "SINGLE");
+        order.put("market", "US");
+        order.put("side", side);
+        order.put("quantity", "1");
+        order.put("entrust_type", "QTY");
+        order.put("time_in_force", "DAY");
+        order.put("order_type", stop ? "STOP_LOSS" : "LIMIT");
+        order.put(stop ? "stop_price" : "limit_price", price.toPlainString());
+        order.put("position_intent", buy ? "BUY_TO_OPEN" : "SELL_TO_CLOSE");
+        order.put("legs", List.of(leg));
+        return order;
+    }
+
+    static List<Map<String,Object>> bracket(Ticket t) {
+        var p = t.plan();
+        var c = OptionContract.parse(p.symbol());
+        return List.of(legOrder(c, t.entry(), "MASTER", p.limit()),
+                legOrder(c, t.target(), "STOP_PROFIT", p.target()),
+                legOrder(c, t.stop(), "STOP_LOSS", p.stop()));
+    }
+
+    private void write(String operation, Map<String,Object> payload) {
+        var body = new LinkedHashMap<>(payload);
+        body.put("account_id", account);
+        BrokerResponse response = client.post("/trading/orders/" + operation, null, body);
+        if (!response.success() || response.body() == null || response.body().isNull()
+                || response.body().hasNonNull("error_code") || response.body().path("success").asText().equals("false")) {
+            LOG.error("Options {} acknowledgement failed (HTTP {}). Reconcile with broker before retrying",
+                    operation, response.statusCode());
+            throw new IllegalStateException("Broker acknowledgement missing or negative; reconcile before proceeding");
+        }
+    }
+
+    // The equity holdings mapper drops signed positions. Inspect the raw first page and
+    // refuse to trade on ambiguous, truncated or unrecognised snapshots.
+    private void checkExposure(BrokerResponse response, String field, OptionContract contract) {
+        if (!response.success() || response.body() == null) throw new IllegalStateException("No account snapshot");
+        JsonNode root = response.body();
+        if (root.path("has_next").asBoolean() || root.path("has_more").asBoolean()
+                || !root.path("pagination_key").asText("").isBlank())
+            throw new IllegalStateException("Incomplete account snapshot");
+        if (root.hasNonNull("error_code") || root.path("success").asText().equals("false"))
+            throw new IllegalStateException("Account snapshot reports an error");
+        JsonNode rows = root.has(field) ? root.path(field) : root;
+        // Webull v3 open-orders/list returns a data array, including when empty.
+        // Reject conflicting wrappers rather than choosing a potentially empty one.
+        if ("orders".equals(field) && root.has("data")) {
+            if (root.has(field)) throw new IllegalStateException("Ambiguous open orders snapshot");
+            rows=root.path("data");
+        }
+        if (!rows.isArray() || rows.size() >= 100) throw new IllegalStateException("Unknown account snapshot");
+        for (var row : rows) {
+            String symbol = row.path("symbol").asText("").replace(" ", "");
+            if (symbol.isBlank() || symbol.equals(contract.underlying())
+                    || symbol.matches(contract.underlying() + "[0-9]{6}[CP][0-9]{8}"))
+                throw new IllegalStateException("Existing or ambiguous exposure");
+        }
+    }
+
+    void checkExposure(OptionContract contract) {
+        checkExposure(client.positions(account,100,null), "holdings", contract);
+        checkExposure(client.openOrders(account,100,null), "orders", contract);
+    }
+
+    void place(Ticket t) {
+        write("place", Map.of("client_combo_order_id", t.group(), "new_orders", bracket(t)));
+    }
+
+    private static BigDecimal number(JsonNode node, String key) {
+        return node.hasNonNull(key) ? new BigDecimal(node.get(key).asText()) : null;
+    }
+
+    private static boolean one(JsonNode row,String key,String alternate) {
+        var a=number(row,key);
+        var b=number(row,alternate);
+        return (a!=null || b!=null) && (a==null || BigDecimal.ONE.compareTo(a)==0)
+                && (b==null || BigDecimal.ONE.compareTo(b)==0);
+    }
+
+    private static JsonNode singleOption(JsonNode row,OptionContract c,String strikeKey) {
+        var legs=row.path("legs");
+        if (!"SINGLE".equals(row.path("option_strategy").asText()) || !legs.isArray() || legs.size()!=1)
+            throw new IllegalStateException("Expected a single option");
+        var leg=legs.get(0);
+        if (!c.underlying().equals(leg.path("symbol").asText())
+                || !c.type().name().equals(leg.path("option_type").asText())
+                || !c.expiry().toString().equals(leg.path("option_expire_date").asText())
+                || !leg.hasNonNull(strikeKey) || c.strike().compareTo(number(leg,strikeKey))!=0
+                || leg.has("option_contract_multiplier") && leg.path("option_contract_multiplier").asInt()!=100)
+            throw new IllegalStateException("Option contract mismatch");
+        return leg;
+    }
+
+    Detail read(Ticket t, String id) {
+        return detail(t,id,false);
+    }
+
+    Detail readClose(Ticket t, String id) {
+        return detail(t,id,true);
+    }
+
+    private Detail detail(Ticket t, String id, boolean closing) {
+        var response = client.get("/trading/orders/get", Map.of("account_id", account, "client_order_id", id));
+        if (!response.success() || response.body() == null) throw new IllegalStateException("Order inquiry failed");
+        JsonNode root = response.body();
+        if (root.has("data")) root = root.get("data");
+        if (!closing && root.hasNonNull("client_combo_order_id") && !t.group().equals(root.path("client_combo_order_id").asText()))
+            throw new IllegalStateException("Unexpected order group");
+        for (var row : root.path("orders")) {
+            if (!id.equals(row.path("client_order_id").asText())) continue;
+            var c=OptionContract.parse(t.plan().symbol());
+            String side=id.equals(t.entry()) ? "BUY" : "SELL";
+            String role=row.path("combo_type").asText(root.path("combo_type").asText());
+            if (!c.underlying().equals(row.path("symbol").asText()) || !side.equals(row.path("side").asText())
+                    || !one(row,"quantity","total_quantity") || !"OPTION".equals(row.path("instrument_type").asText())
+                    || root.hasNonNull("client_order_id") && !id.equals(root.path("client_order_id").asText())
+                    || root.hasNonNull("combo_type") && !role.equals(root.path("combo_type").asText()))
+                throw new IllegalStateException("Order identity mismatch");
+            if (!closing && !role.equals(id.equals(t.entry()) ? "MASTER" : id.equals(t.stop()) ? "STOP_LOSS" : "STOP_PROFIT"))
+                throw new IllegalStateException("Wrong order leg");
+            if (closing && !"NORMAL".equals(role)) throw new IllegalStateException("Wrong close role");
+            String legId=null;
+            if (row.has("legs") || !root.hasNonNull("client_combo_order_id")) {
+                var leg=singleOption(row,c,"strike_price");
+                legId=leg.path("id").asText("");
+                if (!side.equals(leg.path("side").asText()) || !one(leg,"quantity","total_quantity"))
+                    throw new IllegalStateException("Order leg mismatch");
+            }
+            if (!closing) {
+                String clientGroup=row.path("client_combo_order_id").asText(root.path("client_combo_order_id").asText(""));
+                String brokerGroup=row.path("combo_order_id").asText(root.path("combo_order_id").asText(""));
+                if ((!clientGroup.isBlank() && !clientGroup.equals(t.group()))
+                        || root.hasNonNull("combo_order_id") && !brokerGroup.equals(root.path("combo_order_id").asText())
+                        || (clientGroup.isBlank() && brokerGroup.isBlank()))
+                    throw new IllegalStateException("Missing or mismatched order group");
+                String identity=brokerGroup.isBlank() ? "client:"+clientGroup : "broker:"+brokerGroup;
+                if (!identity.equals(groups.computeIfAbsent(t.group(),key->identity)))
+                    throw new IllegalStateException("Mixed broker groups");
+            }
+            return new Detail(row.path("order_id").asText(""), row.path("status").asText(row.path("order_status").asText()),
+                    number(row, id.equals(t.stop()) ? "stop_price" : "limit_price"),
+                    number(row, "filled_quantity"), row.path("combo_type").asText(root.path("combo_type").asText()),
+                    row.hasNonNull("filled_price") ? number(row,"filled_price") : number(row,"avg_fill_price"),legId);
+        }
+        throw new IllegalStateException("Order not yet confirmed by broker");
+    }
+
+    void cancelPending(Ticket t) {
+        Detail master = read(t,t.entry());
+        if (!master.working() || !"MASTER".equals(master.role()))
+            throw new IllegalStateException("Only an unfilled working entry may be cancelled");
+        write("cancel", Map.of("client_order_id", t.entry()));
+    }
+
+    void cancelLeg(String id) {
+        write("cancel", Map.of("client_order_id",id));
+    }
+
+    void closeLong(Ticket ticket, String closeId) {
+        var contract=OptionContract.parse(ticket.plan().symbol());
+        var order=legOrder(contract,closeId,"NORMAL",BigDecimal.ZERO);
+        order.remove("limit_price");
+        order.put("order_type","MARKET");
+        write("place",Map.of("new_orders",List.of(order)));
+    }
+
+    /** Require a unique, signed, exact OCC match before sending a closing order. */
+    int held(Ticket ticket) {
+        var response=client.positions(account,100,null);
+        if (!response.success() || response.body()==null) throw new IllegalStateException("Missing positions");
+        var root=response.body();
+        var rows=root.has("holdings") ? root.path("holdings") : root;
+        if (!rows.isArray() || rows.size()>=100 || root.path("has_next").asBoolean() || root.path("has_more").asBoolean())
+            throw new IllegalStateException("Incomplete positions");
+        int held=0;
+        String occ=ticket.plan().symbol();
+        String underlying=OptionContract.parse(occ).underlying();
+        for (var row:rows) {
+            String symbol=row.path("symbol").asText("").replace(" ","");
+            if (symbol.isBlank()) throw new IllegalStateException("Ambiguous holding");
+            if (symbol.equals(underlying)) {
+                if (!"OPTION".equals(row.path("instrument_type").asText()))
+                    throw new IllegalStateException("Ambiguous holding");
+                var leg=singleOption(row,OptionContract.parse(occ),"option_exercise_price");
+                if (!"OPTION".equals(leg.path("instrument_type").asText()))
+                    throw new IllegalStateException("Unexpected holding type");
+            } else if (!occ.equals(symbol)) continue;
+            if (held!=0 || !row.hasNonNull("quantity") || number(row,"quantity").compareTo(BigDecimal.ONE)!=0
+                    || !"LONG".equals(row.path("position_side").asText(row.path("side").asText("LONG"))))
+                throw new IllegalStateException("Unexpected position");
+            held=1;
+        }
+        return held;
+    }
+
+    Snapshot tighten(Ticket t, BigDecimal next, String expectedTargetId) {
+        Snapshot before = snapshot(t);
+        check(t,before);
+        if (!before.target().id().equals(expectedTargetId))
+            throw new IllegalStateException("Profit target changed before stop update");
+        if (next.compareTo(before.stop().price()) <= 0 || next.compareTo(t.plan().target()) >= 0)
+            throw new IllegalArgumentException("Stop must rise and stay below target");
+        String leg=before.stop().legId();
+        if (leg==null || leg.isBlank()) throw new IllegalStateException("Missing broker option stop leg ID");
+        write("replace", Map.of("modify_orders", List.of(Map.of("client_order_id",t.stop(),
+                "stop_price",next.toPlainString(),"quantity","1",
+                "legs",List.of(Map.of("id",leg,"quantity","1"))))));
+        // A successful acknowledgement may precede propagation. Re-read only.
+        // WebullV3Client paces each GET. Leave pendingStop intact on any uncertainty.
+        for (int attempt=0;attempt<3;attempt++) {
+            Snapshot after=snapshot(t);
+            check(t,after);
+            if (!expectedTargetId.equals(after.target().id()) || !before.stop().id().equals(after.stop().id()))
+                throw new IllegalStateException("Unexpected bracket identity after replacement");
+            if (next.compareTo(after.stop().price())==0) {
+                LOG.info("Verified stop update for {} from {} to {}. Same working target at {} before and after",
+                        t.plan().symbol(),before.stop().price(),after.stop().price(),after.target().price());
+                return after;
+            }
+            if (before.stop().price().compareTo(after.stop().price())!=0) break;
+        }
+        throw new IllegalStateException("Replacement unconfirmed; inspect both exits at broker");
+    }
+}

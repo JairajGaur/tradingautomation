@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Both live and replay resolve the nearest actual listed expiry on or after their
  * reference session date through the same broker metadata resolver. Strikes remain ATM + OTM
- * using the configured spacing; bars and all existing signal gates are unchanged.</p>
+ * using listed strikes for Webull and configured spacing for adapters without listings; bars and all existing signal gates are unchanged.</p>
  *
  * <p><b>Error isolation:</b> a problem with ONE underlying or ONE contract (bad OCC,
  * no spot, no bars) is logged against that symbol and recorded in the result — it never
@@ -117,7 +117,7 @@ public class OptionContractService {
         }
         if (spot == null || spot.compareTo(BigDecimal.ZERO) <= 0) {
             String err = "No spot price for underlying " + underlying + " — cannot generate strikes";
-            log.error("[OptionContractService] {}", err);
+            log.info("[OptionContractService] {}", err);
             UnderlyingContracts uc = new UnderlyingContracts(
                     underlying, null, null, null, List.of(), err, java.time.Instant.now());
             store.put(underlying, uc);
@@ -143,7 +143,7 @@ public class OptionContractService {
         java.util.Set<Type> sideSet = (sides == null) ? java.util.Set.of() : sides;
         for (Type type : sideSet) {
             try {
-                generated.addAll(OccSymbolGenerator.generate(
+                generated.addAll(candidates(
                         underlying, spot, expiry, type, increment, cfg.strikesPerSide()));
             } catch (IllegalArgumentException e) {
                 log.error("[OptionContractService] {} {} strike generation failed (spot={} incr={}): {}",
@@ -153,7 +153,7 @@ public class OptionContractService {
 
         if (generated.isEmpty()) {
             String err = "No contracts generated for " + underlying;
-            log.error("[OptionContractService] {}", err);
+            log.info("[OptionContractService] {}", err);
             UnderlyingContracts uc = new UnderlyingContracts(
                     underlying, spot, expiry, increment, List.of(), err, java.time.Instant.now());
             store.put(underlying, uc);
@@ -190,12 +190,9 @@ public class OptionContractService {
             if (bars != null && !bars.isEmpty()) {
                 out.add(new LoadedContract(c, bars.size(), null));
             } else {
-                // No data for a generated OCC — most often a strike/expiry that isn't actually
-                // listed. Log it per-contract so a wrong OCC is visible for THAT symbol.
                 String err = "No option bars for " + c.occSymbol()
                         + " (strike " + c.strike().toPlainString() + " " + c.type()
-                        + " exp " + c.expiry() + ") — likely not a listed contract";
-                log.error("[OptionContractService] {}", err);
+                        + " exp " + c.expiry() + ")";
                 out.add(new LoadedContract(c, 0, err));
             }
         }
@@ -243,13 +240,41 @@ public class OptionContractService {
         BigDecimal increment = strikeIncrementFor(underlying, cfg);
         for (Type type : sides) {
             try {
-                out.addAll(OccSymbolGenerator.generate(underlying, spot, expiry, type, increment, cfg.strikesPerSide()));
+                out.addAll(candidates(underlying, spot, expiry, type, increment, cfg.strikesPerSide()));
             } catch (IllegalArgumentException e) {
                 log.error("[OptionContractService] {} {} replay strike generation failed (spot={} incr={}): {}",
                         underlying, type, spot, increment, e.getMessage());
             }
         }
         return out;
+    }
+
+    private record Chain(java.util.Optional<List<String>> symbols, java.time.Instant until) {}
+    private final Map<String,Chain> chains = new ConcurrentHashMap<>();
+
+    private java.util.Optional<List<String>> lookup(String root, LocalDate expiry) {
+        var now = java.time.Instant.now();
+        return chains.compute(root + ":" + expiry, (key, old) -> {
+            if (old != null && now.isBefore(old.until())) return old;
+            try {
+                return new Chain(brokerClient.listedOptions(root,expiry),now.plusSeconds(600));
+            } catch (RuntimeException failure) {
+                log.warn("Contract lookup unavailable for {} {}, retry in one minute ({})",
+                        root, expiry, failure.getClass().getSimpleName());
+                return new Chain(java.util.Optional.of(List.of()),now.plusSeconds(60));
+            }
+        }).symbols();
+    }
+
+    public List<String> listedSymbols(String root, LocalDate expiry) {
+        return lookup(root,expiry).orElse(List.of());
+    }
+
+    private List<OptionContract> candidates(String root, BigDecimal spot, LocalDate expiry,
+                                              Type type, BigDecimal step, int depth) {
+        return lookup(root,expiry).map(symbols -> OptionContract.nearby(symbols,root,expiry,type,spot,depth)
+                .stream().filter(c -> c.moneyness()!=OptionContract.Moneyness.ITM).toList())
+                .orElseGet(() -> OccSymbolGenerator.generate(root,spot,expiry,type,step,depth));
     }
 
     private record ExpiryLookup(LocalDate expiry, String error, java.time.Instant retryAt) {}

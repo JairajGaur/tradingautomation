@@ -1,0 +1,102 @@
+import datetime as dt, sys, json, http.client, hashlib, re, time
+from decimal import Decimal as D
+from pathlib import Path
+root=Path(__file__).resolve().parent
+sys.path[:0]=[str(root.parent/d) for d in ('readonly-agent','readonly-mcp')]
+import agent, market
+ET=agent.ET
+def get(path):
+    return agent.request(http.client.HTTPConnection('127.0.0.1',8080,timeout=10),'GET',path)
+
+def bars(s,di):
+    frame,field,path=('M15','series',f'/api/adx/{s}?timespan=M15&bars=6') if di else ('M5','bars',f'/api/history/{s}?timespan=M5&count=30')
+    r=get(path)
+    if r['ticker']!=s or r['timespan']!=frame:
+        raise ValueError()
+    return {int(dt.datetime.fromisoformat(b['timestamp']).timestamp()):b for b in r[field]}
+
+def crossed(q,c):
+    p,b=q[c-1800],q[c-900]
+    return D(p['plusDi'])<=D(p['minusDi']) and D(b['plusDi'])>D(b['minusDi'])
+
+def breakout(f,c,end):
+    for e in range(end,c-601,-300):
+        stamp=dt.datetime.fromtimestamp(e,ET)
+        if stamp.hour*60+stamp.minute<605:
+            continue
+        b=f[e-300]
+        base=[f[e-i*300] for i in range(2,8)]
+        level=max(D(x['high']) for x in base)
+        total=sum(int(x['volume']) for x in base)
+        if total>0 and 4*int(b['volume'])>=total and D(b['close'])>level:
+            return stamp,level,D(b['close']),6*int(b['volume'])/total
+
+def option(s,spot,day):
+    rows=get('/api/options/contracts')['results']
+    calls=[]
+    for row in rows:
+        if row['underlying']!=s: continue
+        for name in row['occSymbols']:
+            m=re.fullmatch(re.escape(s)+r'(\d{6})C(\d{8})',name)
+            if not m: continue
+            expiry=dt.datetime.strptime(m[1],'%y%m%d').date()
+            strike=D(m[2])/1000
+            if day<expiry<=day+dt.timedelta(days=30) and abs(strike-spot)<=spot*D('.02'):
+                calls.append((abs(strike-spot),expiry,strike,name))
+    if not calls: return None
+    _,expiry,strike,name=min(calls)
+    return f'{name} (${strike:g} call, {expiry})'
+
+def message(s,hit,c):
+    stamp,level,price,ratio=hit
+    msg=(f'{s} • Bullish breakout {stamp:%Y-%m-%d} ET\n5m close {stamp:%H:%M} ${price} above prior 30m high ${level}; volume {ratio:.2f}× prior 6 average.\n'
+         f'15m +DI crossed above −DI at {dt.datetime.fromtimestamp(c,ET):%H:%M}.\n')
+    try: idea=option(s,price,stamp.date())
+    except Exception: idea=None
+    if idea:
+        msg+=f'Call to research: {idea}. Check live spread and expiry. Entire premium at risk.\n'
+    else:
+        msg+='No verified near-money call available.\n'
+    msg+=(f'Illustrative underlying levels only: next 5m bar above ${price} if ${level} holds; invalidate below ${level}; target ${price+2*(price-level):.2f}. '
+          'Skip if target already reached or after 15:45 ET. Exit by 15:55 ET. No trades.')
+    return msg
+
+def run(check):
+    now=dt.datetime.now(ET)
+    if now.weekday()>=5 or not 605<=now.hour*60+now.minute<965: return
+    if hashlib.sha256(agent.credentials()[1].encode()).hexdigest()!=(root/'channel.sha256').read_text().strip():
+        raise ValueError('Channel changed')
+    end=min((int(now.timestamp())-15)//300*300,int(now.replace(hour=16,minute=0,second=0).timestamp()))
+    c=end//900*900
+    state=root/'state.json'
+    cache=json.loads(state.read_text()) if state.exists() else {}
+    names=market.watchlist()
+    errors=[]; crosses=[]; hits=[]
+    for s in names:
+        try:
+            r=cache.setdefault(s,{})
+            if r.get('cross')!=c:
+                r.update(active=crossed(bars(s,True),c),cross=c)
+            if not r['active']: continue
+            crosses.append(s)
+            if r.get('sent')==c or r.get('checked')==end: continue
+            hit=breakout(bars(s,False),c,end)
+            if hit:
+                hits.append(s)
+                msg=message(s,hit,c)
+                if check: print(msg)
+                elif time.time()-end<300:
+                    agent.telegram(msg)
+                    r['sent']=c
+                else: continue
+            r['checked']=end
+        except Exception as exc:
+            errors.append((s,type(exc).__name__))
+        if not check:
+            tmp=state.with_suffix('.tmp')
+            tmp.write_text(json.dumps(cache))
+            tmp.replace(state)
+    print(now.isoformat(),len(names),'crosses',crosses,'breakouts',hits,'errors',errors,flush=True)
+
+if __name__=='__main__':
+    run('--check' in sys.argv)

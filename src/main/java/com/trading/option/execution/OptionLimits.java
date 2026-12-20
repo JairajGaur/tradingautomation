@@ -1,0 +1,109 @@
+package com.trading.option.execution;
+
+import java.math.BigDecimal;
+import java.time.LocalTime;
+import java.util.*;
+import java.util.function.Function;
+
+/** Immutable per-engine settings. No routing or broker authorization is derived from these values. */
+final class OptionLimits {
+    static final OptionLimits DEFAULT=new OptionLimits(k->null);
+    final List<String> symbols,nextDay,setups;
+    final LocalTime start;
+    final boolean paperGuardrails,autoDistance,freshStockStop;
+    final int dailyTrades,lossStreak;
+    final BigDecimal dailyLoss;
+    final int depth,positions,holdMinutes,quoteAge,active,minVolume,lastVolume,paperExitMinutes,orderSeconds;
+    final BigDecimal initial,minPremium,maxPremium,target,buffer,waitGap,skipGap,relativeVolume;
+    record Step(int gain,int lock) {}
+    final List<Step> steps;
+
+    OptionLimits(Function<String,String> lookup) {
+        var config=new Settings(lookup);
+        symbols=config.list("symbols","SPY,QQQ,IWM,SPCX,TSLA,NVDA",false);
+        nextDay=config.list("next-day-eligible","SPCX,TSLA,NVDA",true).stream().filter(symbols::contains).toList();
+        setups=config.list("setups","fresh,reversal,continuation,wick",true);
+        start=LocalTime.parse(config.get("entry-start","09:30"));
+        paperGuardrails=config.flag("paper-guardrails","false");
+        autoDistance=config.flag("auto-distance","false");
+        freshStockStop=config.flag("fresh-stock-stop","true");
+        dailyTrades=config.number("daily-trade-limit",0,0,Integer.MAX_VALUE);
+        lossStreak=config.number("max-consecutive-losses",0,0,Integer.MAX_VALUE);
+        dailyLoss=config.decimal("daily-loss-limit","0");
+        depth=config.number("max-otm",2,0,20);
+        positions=config.number("max-positions",3,1,100);
+        holdMinutes=config.number("max-hold-minutes",30,1,390);
+        quoteAge=config.number("max-quote-age-ms",5000,1,60000);
+        active=config.number("min-active-bars",12,0,15);
+        minVolume=config.number("min-volume-15m",100,0,Integer.MAX_VALUE);
+        lastVolume=config.number("min-volume-1m",10,1,Integer.MAX_VALUE);
+        paperExitMinutes=config.number("research-exit-minutes",1,1,209);
+        orderSeconds=config.number("entry-timeout-seconds",60,1,60);
+        initial=config.decimal("initial-balance","1000");
+        minPremium=config.decimal("min-premium","0.20");
+        maxPremium=config.decimal("max-premium","2.00");
+        target=config.decimal("target-pct","50").movePointLeft(2);
+        buffer=config.decimal("stop-buffer-pct","5").movePointLeft(2);
+        waitGap=config.decimal("max-entry-gap-pct","20").movePointLeft(2);
+        skipGap=config.decimal("skip-gap-pct","25").movePointLeft(2);
+        relativeVolume=config.decimal("min-relative-volume","1");
+        steps=parseSteps(config.get("protection-steps","20/0,30/10,40/20"));
+        if(start.isBefore(LocalTime.of(9,30)) || start.getSecond()!=0 || start.getNano()!=0
+                || initial.signum()==0 || minPremium.signum()==0 || maxPremium.compareTo(minPremium)<0
+                || target.signum()==0 || buffer.compareTo(BigDecimal.ONE)>=0
+                || waitGap.compareTo(skipGap)>0 || skipGap.compareTo(BigDecimal.ONE)>0)
+            throw new IllegalArgumentException("Invalid option time, price or risk limits");
+    }
+
+    private static List<Step> parseSteps(String value) {
+        if(value.equalsIgnoreCase("OFF")) return List.of();
+        var result=new ArrayList<Step>();
+        int last=0,floor=-1;
+        for(String item:value.split(",",-1)) {
+            var parts=item.trim().split("/",-1);
+            if(parts.length!=2) throw new IllegalArgumentException("Expected gain/lock");
+            int gain=Integer.parseInt(parts[0]),lock=Integer.parseInt(parts[1]);
+            if(gain<=last || lock<=floor || lock>=gain || gain>100000)
+                throw new IllegalArgumentException("Invalid protection steps");
+            result.add(new Step(gain,lock));
+            last=gain;
+            floor=lock;
+        }
+        Collections.reverse(result);
+        return List.copyOf(result);
+    }
+
+    private record Settings(Function<String,String> lookup) {
+        String get(String name,String fallback) {
+            return Objects.requireNonNullElse(lookup.apply(name),fallback).trim();
+        }
+        boolean flag(String name,String fallback) {
+            return switch(get(name,fallback).toLowerCase(Locale.ROOT)) {
+                case "true" -> true;
+                case "false" -> false;
+                default -> throw new IllegalArgumentException(name);
+            };
+        }
+        int number(String name,int fallback,int min,int max) {
+            int n=Integer.parseInt(get(name,Integer.toString(fallback)));
+            if(n<min || n>max) throw new IllegalArgumentException(name);
+            return n;
+        }
+        BigDecimal decimal(String name,String fallback) {
+            String value=get(name,fallback);
+            if(!value.matches("[0-9]{1,9}([.][0-9]{1,2})?")) throw new IllegalArgumentException(name);
+            return new BigDecimal(value);
+        }
+        List<String> list(String name,String fallback,boolean optional) {
+            var value=get(name,fallback);
+            if(optional && value.isEmpty()) return List.of();
+            boolean strategies=name.equals("setups");
+            return Arrays.stream(value.split(",",-1)).map(String::trim)
+                    .map(s->strategies?s.toLowerCase(Locale.ROOT):s.toUpperCase(Locale.ROOT))
+                    .peek(s->{
+                        if(!s.matches(strategies?"fresh|reversal|continuation|wick":"[A-Z]{1,6}"))
+                            throw new IllegalArgumentException(name);
+                    }).distinct().toList();
+        }
+    }
+}

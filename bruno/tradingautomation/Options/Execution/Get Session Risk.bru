@@ -1,0 +1,29 @@
+meta {
+  name: Get Session Risk
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/api/options/execution/session
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{optionExecutionToken}}
+}
+
+headers {
+  Accept: application/json
+}
+
+script:pre-request {
+  if (!/^http:\/\/(localhost|127\.0\.0\.1):[0-9]{1,5}$/.test(bru.getEnvVar('baseUrl'))) {
+    throw new Error('Use a loopback baseUrl for option execution.');
+  }
+}
+
+docs {
+  Read the active option session and risk counters.
+}

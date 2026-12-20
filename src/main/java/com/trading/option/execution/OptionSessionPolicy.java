@@ -1,0 +1,69 @@
+package com.trading.option.execution;
+
+import com.trading.option.OptionContractService;
+import org.springframework.core.env.Environment;
+import org.springframework.web.bind.annotation.*;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Map;
+
+/** Read-only view of the current routing and session rules. Never exposes brokerage credentials. */
+@RestController
+@RequestMapping("/api/options/simulation")
+final class OptionSessionPolicy {
+    private final OptionContractService contracts;
+    private final boolean brokerEnabled;
+    private volatile OptionEngine.Rules rules;
+    void update(OptionEngine.Rules value) { rules=value; }
+    OptionSessionPolicy(Environment env,OptionContractService contracts) {
+        this.contracts=contracts;
+        brokerEnabled=env.getProperty("app.option-execution.enabled",Boolean.class,false);
+        rules=read(env);
+    }
+    static OptionEngine.Rules read(Environment env) {
+        String prefix="app.option-execution.";
+        return OptionEngine.Rules.from(key->env.getProperty(prefix+key));
+    }
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    void verifyEvaluator() {
+        // Missing Python must never stop supervision of existing broker positions.
+        var log=org.slf4j.LoggerFactory.getLogger(OptionSessionPolicy.class);
+        try {
+            var sample=Map.of("wick",false,"age",120,"cross_offset",60,"close2",2,"ema2",1);
+            if(!"fresh".equals(SetupEvaluator.classify(sample))) throw new IllegalStateException();
+            log.info("Options setup evaluator verified. Java worker mode={}",brokerEnabled?"BROKER":"PAPER");
+        } catch(RuntimeException failure) {
+            log.error("Options evaluator self-check failed. Check the Python 3 interpreter and packaged evaluator.");
+        }
+    }
+
+    @GetMapping("/policy")
+    Map<String,String> policy() {
+        var rules=this.rules;
+        var limits=rules.limits();
+        boolean research=!brokerEnabled && !limits.paperGuardrails;
+        var result=new java.util.LinkedHashMap<String,String>();
+        result.put("mode",brokerEnabled?"BROKER":"PAPER");
+        result.put("policy",research?"RESEARCH":"GUARDED");
+        result.put("symbols",String.join(",",limits.symbols));
+        result.put("nextDayEligible",String.join(",",limits.nextDay));
+        result.put("setups",String.join(",",limits.setups));
+        result.put("start",limits.start.toString());
+        result.put("roll",research?"OFF":rules.roll().toString());
+        result.put("goal",research?"OFF":rules.goal().toPlainString());
+        result.put("maxDrawdown",research?"OFF":rules.maxDrawdown().toPlainString());
+        result.put("maxPositions",research?"OFF":String.valueOf(limits.positions));
+        result.put("maxHoldMinutes",research?"OFF":String.valueOf(limits.holdMinutes));
+        result.put("autoDistance",String.valueOf(!research && limits.autoDistance));
+        String cutoff="CLOSE_MINUS_"+limits.paperExitMinutes+"M";
+        result.put("end",research?cutoff:rules.end().toString());
+        result.put("exit",research?cutoff:rules.exit().toString());
+        return result;
+    }
+    @GetMapping("/next")
+    Map<String,String> next(@RequestParam String root) {
+        if(!rules.limits().symbols.contains(root)) throw new IllegalArgumentException("Unknown underlying");
+        var from=LocalDate.now(ZoneId.of("America/New_York")).plusDays(1);
+        return Map.of("root",root,"from",from.toString(),"expiry",contracts.resolveExpiry(root,from).toString());
+    }
+}

@@ -1,0 +1,39 @@
+meta {
+  name: Cancel Pending Entry
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/options/execution/brackets/{{optionSymbol}}/cancel-entry
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{optionExecutionToken}}
+}
+
+headers {
+  Accept: application/json
+}
+
+script:pre-request {
+  if (!/^http:\/\/(localhost|127\.0\.0\.1):[0-9]{1,5}$/.test(bru.getEnvVar('baseUrl'))) {
+    throw new Error('Use a loopback baseUrl for option execution.');
+  }
+  if (!/^(SPY|QQQ|IWM)[0-9]{6}[CP][0-9]{8}$/.test(bru.getEnvVar('optionSymbol'))) {
+    throw new Error('Set optionSymbol to a same-day SPY, QQQ or IWM OCC symbol.');
+  }
+
+  if (String(bru.getEnvVar('allowSandboxOptionWrites')) !== 'true') {
+    throw new Error('Writes are disabled. Verify SANDBOX routing on the local server before opting in.');
+  }
+}
+
+docs {
+  Request cancellation of the unfilled entry only. Confirm cancellation at the broker.
+
+  Set optionExecutionToken as a secret in the selected Bruno environment. Use the application bearer token, never broker credentials.
+  The local opt-in flag cannot verify broker routing. Keep it false outside an isolated sandbox.
+}

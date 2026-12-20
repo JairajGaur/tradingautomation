@@ -385,14 +385,33 @@ public class WebullV3Client implements BrokerClient {
         // Check the reference day first. For a closed-market replay, check intervening
         // calendar days in order; an exact metadata match, never a guessed date, is required.
         for (var day = referenceDate; !day.isAfter(today); day = day.plusDays(1)) {
-            var dates = optionExpirationPages(underlying, referenceDate, day, today);
+            // The exact same-day discovery already walks every strike page. Publish only complete responses.
+            var strikes = referenceDate.equals(today) ? new java.util.TreeSet<String>() : null;
+            var dates = optionExpirationPages(underlying, referenceDate, day, today, strikes);
+            if (strikes != null && !strikes.isEmpty()) {
+                discovery.put(underlying, new Discovered(day, List.copyOf(strikes), System.nanoTime()));
+            }
             if (!dates.isEmpty()) return dates;
         }
-        return optionExpirationPages(underlying, referenceDate, null, today);
+        return optionExpirationPages(underlying, referenceDate, null, today, null);
+    }
+
+    private record Discovered(java.time.LocalDate day, List<String> symbols, long when) {}
+    private final java.util.concurrent.ConcurrentMap<String, Discovered> discovery =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Override public java.util.Optional<List<String>> listedOptions(String root, java.time.LocalDate expiry) {
+        var recent = discovery.remove(root);
+        if (recent != null && expiry.equals(recent.day())
+                && System.nanoTime()-recent.when() < java.util.concurrent.TimeUnit.SECONDS.toNanos(60))
+            return java.util.Optional.of(recent.symbols());
+        var symbols = new java.util.TreeSet<String>();
+        optionExpirationPages(root, expiry, expiry, java.time.LocalDate.now(java.time.ZoneId.of("America/New_York")), symbols);
+        return java.util.Optional.of(List.copyOf(symbols));
     }
 
     private List<java.time.LocalDate> optionExpirationPages(String underlying, java.time.LocalDate referenceDate,
-                                                           java.time.LocalDate exactDate, java.time.LocalDate today) {
+                                                           java.time.LocalDate exactDate, java.time.LocalDate today, java.util.Set<String> symbols) {
         var dates = new java.util.TreeSet<java.time.LocalDate>();
         String cursor = "";
         var seen = new java.util.HashSet<String>();
@@ -423,6 +442,13 @@ public class WebullV3Client implements BrokerClient {
                     if (expiry.isBefore(referenceDate) || (exactDate != null && !expiry.equals(exactDate))) continue;
                     // Current restrictions do not reconstruct historical trading restrictions.
                     if (!referenceDate.isBefore(today) && !"OC".equals(item.path("tradable_status").asText("OC"))) continue;
+                    if (symbols != null && underlying.equals(item.path("root_symbol").asText())
+                            && "STANDARD".equals(item.path("def_type").asText())
+                            && "LISTING".equals(item.path("status").asText())
+                            && (referenceDate.isBefore(today) || "OC".equals(item.path("tradable_status").asText()))) {
+                        String occ = item.path("symbol").asText("");
+                        if (!occ.isBlank()) symbols.add(occ);
+                    }
                     dates.add(expiry);
                 } catch (java.time.format.DateTimeParseException ex) {
                     throw new IllegalStateException("Invalid expiration date in option contract metadata");
@@ -1017,6 +1043,9 @@ public class WebullV3Client implements BrokerClient {
         BrokerResponse resp = null;
         for (int attempt = 1; attempt <= GET_MAX_ATTEMPTS; attempt++) {
             resp = executeOnce(method, path, queryParams, bodyJson);
+            // Contract discovery already has a minute-long negative cache. Sub-second
+            // retries consume the same quota and delay other symbols in the scan.
+            if (resp.statusCode()==429 && path.equals(props.endpoints().optionContracts())) return resp;
             if (!isRetryable(resp)) {
                 return resp;
             }
@@ -1043,8 +1072,29 @@ public class WebullV3Client implements BrokerClient {
         return s == -1 || s == 429 || (s >= 500 && s <= 599);
     }
 
+    // A bracket needs three reads. Pace order-detail queries across all callers
+    // and retries, without delaying unrelated quote requests or order writes.
+    private final Object detailGate=new Object();
+    private long priorDetail;
+    private void paceDetails() {
+        synchronized(detailGate) {
+            long spacing=java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(1050);
+            while(priorDetail!=0) {
+                long left=spacing-(System.nanoTime()-priorDetail);
+                if (left<=0) break;
+                try { java.util.concurrent.TimeUnit.NANOSECONDS.sleep(left); }
+                catch(InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted before order inquiry",ex);
+                }
+            }
+            priorDetail=System.nanoTime();
+        }
+    }
+
     private BrokerResponse executeOnce(String method, String path,
                                    Map<String, String> queryParams, String bodyJson) {
+        if ("GET".equals(method) && "/trading/orders/get".equals(path)) paceDetails();
         String host      = props.resolvedApiHost();
         String timestamp = TS_FORMAT.format(Instant.now());
         String nonce     = UUID.randomUUID().toString().replace("-", "");

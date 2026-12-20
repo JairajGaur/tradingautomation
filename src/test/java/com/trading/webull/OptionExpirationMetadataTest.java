@@ -18,6 +18,25 @@ class OptionExpirationMetadataTest {
     private BrokerResponse page(String json) throws Exception {
         return new BrokerResponse(200,true,new ObjectMapper().readTree(json),json);
     }
+    @Test void sameDayExpiryAndStrikesShareOnlyCompletePages() throws Exception {
+        var client=client();
+        var date=LocalDate.now(java.time.ZoneId.of("America/New_York"));
+        String prefix="SPY"+date.format(java.time.format.DateTimeFormatter.ofPattern("yyMMdd"));
+        String row="""
+                {"underlying_symbol":"SPY","root_symbol":"SPY","expiration_date":"%s",
+                 "status":"LISTING","def_type":"STANDARD","tradable_status":"OC","symbol":"%s"}
+                """;
+        var first=page("{\"data\":["+row.formatted(date,prefix+"C00700000")+"],\"pagination_key\":\"next\"}");
+        var last=page("{\"data\":["+row.formatted(date,prefix+"P00700000")+"]}");
+        var limited=new BrokerResponse(429,false,null,"");
+        doReturn(first,last,first,limited,limited).when(client).get(eq("/contracts"),anyMap());
+        assertEquals(List.of(date),client.fetchOptionExpirations("SPY",date));
+        assertEquals(List.of(prefix+"C00700000",prefix+"P00700000"),client.listedOptions("SPY",date).orElseThrow());
+        verify(client,times(2)).get(anyString(),anyMap());
+        assertThrows(IllegalStateException.class,()->client.fetchOptionExpirations("SPY",date));
+        assertThrows(IllegalStateException.class,()->client.listedOptions("SPY",date));
+    }
+
     @Test void combinesAllUpcomingPagesWithoutAssumingBrokerSortOrder() throws Exception {
         var client = client();
         var date = LocalDate.now().plusDays(1);

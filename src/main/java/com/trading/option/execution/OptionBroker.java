@@ -1,0 +1,57 @@
+package com.trading.option.execution;
+
+import com.trading.option.OptionContract;
+import java.math.BigDecimal;
+import java.util.Set;
+import java.util.UUID;
+
+/** Execution boundary. The shared engine owns the portfolio and every trading decision. */
+abstract class OptionBroker {
+    record Ticket(String group, String entry, String target, String stop, OptionPlan plan) {
+        private static String id() { return UUID.randomUUID().toString().replace("-", ""); }
+        static Ticket newTicket(OptionPlan plan) { return new Ticket(id(), id(), id(), id(), plan); }
+    }
+
+    record Detail(String id, String status, BigDecimal price, BigDecimal filled, String role, BigDecimal average,
+                  @com.fasterxml.jackson.annotation.JsonIgnore String legId) {
+        Detail(String id,String status,BigDecimal price,BigDecimal filled,String role,BigDecimal average) {
+            this(id,status,price,filled,role,average,null);
+        }
+        boolean complete() {
+            return "FILLED".equals(status) && filled!=null && filled.compareTo(BigDecimal.ONE)==0;
+        }
+        boolean dead() {
+            return Set.of("CANCELLED","CANCELED","REJECTED","EXPIRED").contains(status)
+                    && filled!=null && filled.signum()==0;
+        }
+        boolean working() {
+            return !id.isBlank() && Set.of("WORKING","NEW","SUBMITTED").contains(status)
+                    && filled != null && filled.signum() == 0;
+        }
+    }
+
+    record Snapshot(Detail entry, Detail target, Detail stop) {}
+    Snapshot snapshot(Ticket t) {
+        return new Snapshot(read(t,t.entry()), read(t,t.target()), read(t,t.stop()));
+    }
+
+    void check(Ticket t, Snapshot s) {
+        if (!"FILLED".equals(s.entry.status()) || s.entry.filled() == null || s.entry.filled().compareTo(BigDecimal.ONE) != 0
+                || !"MASTER".equals(s.entry.role()) || !s.target.working() || !s.stop.working()
+                || !"STOP_PROFIT".equals(s.target.role()) || !"STOP_LOSS".equals(s.stop.role())
+                || s.target.price() == null || s.stop.price() == null
+                || s.target.price().compareTo(t.plan.target()) != 0 || s.stop.price().compareTo(t.plan.stop()) < 0)
+            throw new IllegalStateException("Bracket is not verifiably active");
+    }
+
+
+    void observe(OptionLedger.Position p, java.util.List<com.trading.model.Candle> bars, java.time.Instant last) {}
+    abstract void place(Ticket ticket);
+    abstract void checkExposure(OptionContract contract);
+    abstract Detail read(Ticket ticket, String id);
+    abstract Detail readClose(Ticket ticket, String id);
+    abstract void cancelLeg(String id);
+    abstract void closeLong(Ticket ticket, String id);
+    abstract int held(Ticket ticket);
+    abstract Snapshot tighten(Ticket ticket, BigDecimal stop, String expectedTargetId);
+}

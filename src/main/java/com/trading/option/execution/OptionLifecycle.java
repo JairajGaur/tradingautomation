@@ -1,0 +1,148 @@
+package com.trading.option.execution;
+
+import com.trading.option.execution.OptionBroker.Detail;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+/** One reconciliation step. Only IDs in the durable ticket are eligible for writes. */
+final class OptionLifecycle {
+    private final OptionLedger book;
+    private final OptionLedger.Position state;
+    private final OptionBroker broker;
+
+    OptionLifecycle(OptionLedger book, OptionBroker broker, OptionLedger.Position position) {
+        this.book=book;
+        this.state=position;
+        this.broker=broker;
+    }
+
+    private static void check(boolean condition) {
+        if (!condition) throw new IllegalStateException("Option reconciliation requires broker review");
+    }
+
+    private void cancel(String id, Detail leg) throws IOException {
+        check(leg.working());
+        if (state.cancellations.add(id)) {
+            book.save();
+            broker.cancelLeg(id);
+        }
+    }
+
+    private void settle(Detail entry, Detail exit, long now, String reason) throws IOException {
+        check(entry.complete() && exit.complete() && entry.average()!=null && exit.average()!=null
+                && entry.average().signum()>0 && exit.average().signum()>0);
+        check(broker.held(state.active)==0);
+        book.state.finish(state,exit.average(),now,reason);
+        book.save();
+    }
+
+    void reconcile(long now, boolean flatten, boolean liquidationEnabled, boolean trail, Supplier<BigDecimal> nextStop) throws IOException {
+        if (state==null || !book.state.positions.containsValue(state)) return;
+        var ticket=state.active;
+        // Paper fills can occur at the start of the submission candle.
+        long start=state.simulated.isEmpty()?state.submitted:state.submitted/60*60;
+        if (!book.state.research() && liquidationEnabled && !state.flatten && now-start>=book.state.limits().holdMinutes*60) {
+            state.timeExit=true;
+            flatten=true;
+        }
+        if (flatten && !state.flatten) {
+            state.flatten=true;
+            book.save();
+        }
+        var entry=broker.read(ticket,ticket.entry());
+        check("MASTER".equals(entry.role()));
+        if (entry.dead()) {
+            broker.checkExposure(com.trading.option.OptionContract.parse(ticket.plan().symbol()));
+            book.state.finish(state,null,now,"cancelled");
+            book.save();
+            return;
+        }
+        if (entry.working()) {
+            var expiry=com.trading.option.OptionContract.parse(ticket.plan().symbol()).expiry();
+            if (state.flatten || now-state.submitted>=book.state.limits().orderSeconds ||
+                    book.state.cancelPending(expiry,java.time.Instant.ofEpochSecond(now)))
+                cancel(ticket.entry(),entry);
+            return;
+        }
+        check(entry.complete());
+        if (state.fill==null && entry.average()!=null && entry.average().signum()>0) {
+            state.fill=entry.average();
+            state.opened=now;
+            book.state.messages.add(OptionReport.entry(book.state.mode,state));
+            book.save();
+        }
+        if (state.fill!=null && entry.average()!=null) check(state.fill.compareTo(entry.average())==0);
+        if (state.closeId!=null) {
+            Detail close=broker.readClose(ticket,state.closeId);
+            if (close.working()) return;
+            settle(entry,close,now,state.timeExit?book.state.limits().holdMinutes+"-minute limit":book.state.drawdownHalt?"daily drawdown":state.stockExit?"stock stop":"flatten");
+            return;
+        }
+        var exits=new OptionBroker.Snapshot(entry,broker.read(ticket,ticket.target()),broker.read(ticket,ticket.stop()));
+        var tp=exits.target();
+        var sl=exits.stop();
+        check("STOP_PROFIT".equals(tp.role()) && "STOP_LOSS".equals(sl.role()));
+        if (tp.complete() || sl.complete()) {
+            check(!(tp.complete() && sl.complete()));
+            var other=tp.complete()?sl:tp;
+            if (!other.dead()) {
+                cancel(tp.complete()?ticket.stop():ticket.target(),other);
+                return;
+            }
+            settle(entry,tp.complete()?tp:sl,now,tp.complete()?"target":"stop");
+            return;
+        }
+        check(broker.held(ticket)==1);
+        if (state.flatten || sl.dead() || tp.dead()) {
+            check(liquidationEnabled);
+            state.flatten=true;
+            book.save();
+            // Remove the target first. Leave the broker stop active until its sibling is terminal.
+            if (!tp.dead()) { cancel(ticket.target(),tp); return; }
+            if (!sl.dead()) { cancel(ticket.stop(),sl); return; }
+            // Both exits have zero fills and confirmed terminal states. Recheck the holding.
+            check(broker.held(ticket)==1);
+            state.closeId=UUID.randomUUID().toString().replace("-","");
+            book.save();
+            broker.closeLong(ticket,state.closeId);
+            return;
+        }
+        broker.check(ticket,exits);
+        if (state.targetId==null) {
+            state.targetId=tp.id();
+            book.save();
+        }
+        check(tp.id().equals(state.targetId));
+        check(sl.price().compareTo(state.stop)>=0);
+        state.stop=sl.price();
+        if (state.pendingStop!=null) {
+            check(sl.price().compareTo(state.pendingStop)==0);
+            state.pendingStop=null;
+            book.save();
+        }
+        if (!trail || state.stopMinute>=now/60) return;
+        var next=nextStop.get();
+        state.stopMinute=now/60;
+        if (next==null || next.compareTo(sl.price())<=0 || next.compareTo(tp.price())>=0) {
+            book.save();
+            return;
+        }
+        // A newly calculated floor may already have been crossed by the close.
+        // Use the normal exit sequence instead of claiming a retroactive stop fill.
+        if(state.mark!=null && state.markTime==now/60*60-60 && state.mark.compareTo(next)<=0) {
+            check(liquidationEnabled);
+            reconcile(now,true,true,false,()->null);
+            return;
+        }
+        state.pendingStop=next;
+        book.save();
+        var after=broker.tighten(ticket,next,state.targetId);
+        broker.check(ticket,after);
+        check(state.targetId.equals(after.target().id()) && next.compareTo(after.stop().price())==0);
+        state.stop=after.stop().price();
+        state.pendingStop=null;
+        book.save();
+    }
+}

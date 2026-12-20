@@ -1,0 +1,175 @@
+package com.trading.option.execution;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.nio.file.*;
+import java.util.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.mock.env.MockEnvironment;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.server.ResponseStatusException;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class OptionJournalTest {
+    @TempDir Path dir;
+    final ObjectMapper json=new ObjectMapper();
+    final MockEnvironment env=new MockEnvironment();
+    final String token="a".repeat(40);
+    final String auth="Basic "+Base64.getEncoder().encodeToString(("journal:"+token).getBytes());
+    final String url="/options/journal";
+    final OptionExecution engine=mock(OptionExecution.class);
+    OptionSessionPolicy policy;
+    Path folder;
+    MockMvc mvc;
+
+    @BeforeEach void init() throws Exception {
+        env.getPropertySources().addLast(new YamlPropertySourceLoader().load("app",new ClassPathResource("application.yml")).get(0));
+        env.setProperty("app.option-execution.paper-journal",dir.resolve("paper").toString());
+        env.setProperty("app.option-execution.enabled","true");
+        env.setProperty("app.option-execution.routing","LIVE");
+        env.setProperty("app.option-execution.token",token);
+        env.setProperty("app.option-execution.journal",dir.toString());
+        env.setProperty("broker.webull.api.account-id","test");
+        var controller=mock(OptionExecutionController.class);
+        when(controller.execution()).thenReturn(engine);
+        folder=OptionExecution.journalDirectory(dir,OptionExecution.Routing.LIVE,"test");
+        policy=new OptionSessionPolicy(env,null);
+        mvc=MockMvcBuilders.standaloneSetup(new OptionJournalController(env,Optional.of(controller),Optional.empty(),policy)).build();
+    }
+
+    @Test void switchPersistsAndRequiresExplicitResume() throws Exception {
+        var html=read();
+        assertTrue(html.contains("live-switch"));
+        int start=html.indexOf("const state=")+"const state=".length();
+        var rev=json.readTree(html.substring(start,html.indexOf(";",start))).path("revision").asText();
+        for(int expected:List.of(204,409))
+            mvc.perform(put(url+"/live-entries").contentType("application/json")
+                .content(json.writeValueAsString(new JournalSettings.Switch(rev,false,null)))
+                .header("Host","localhost").header("Authorization",auth).header("Origin","http://localhost")
+                .header("X-Journal-Edit","1")).andExpect(status().is(expected));
+        var store=new JournalSettings(env,folder,engine,policy);
+        store.save(new JournalSettings.Update(store.view().revision(),Map.of(),true));
+        assertFalse(store.view().liveEntries());
+        var key=store.view().revision();
+        assertThrows(ResponseStatusException.class,()->store.switchEntries(new JournalSettings.Switch(key,true,null)));
+        assertFalse(store.view().liveEntries());
+        store.switchEntries(new JournalSettings.Switch(key,true,"ENABLE LIVE"));
+        assertTrue(store.view().liveEntries());
+        env.setProperty("app.option-execution.routing","SANDBOX");
+        var sandbox=new JournalSettings(env,folder,engine,policy);
+        assertNull(sandbox.view().liveEntries());
+        assertThrows(ResponseStatusException.class,()->sandbox.switchEntries(
+                new JournalSettings.Switch(sandbox.view().revision(),true,"ENABLE LIVE")));
+        verifyNoInteractions(engine);
+    }
+
+    @Test void independentPaperSwitch() throws Exception {
+        var store=new JournalSettings(env,folder,engine,policy);
+        store.switchPaper(new JournalSettings.Switch(store.view().revision(),false,null));
+        assertFalse(store.view().paperEntries());
+        assertTrue(store.view().liveEntries());
+        store.switchEntries(new JournalSettings.Switch(store.view().revision(),false,null));
+        var again=new JournalSettings(env,folder,engine,policy);
+        assertFalse(again.view().paperEntries());
+        again.switchPaper(new JournalSettings.Switch(again.view().revision(),true,null));
+        assertTrue(again.view().paperEntries());
+        assertFalse(again.view().liveEntries());
+    }
+
+    @Test void localAuthenticationAndOrigin() throws Exception {
+        mvc.perform(get(url).header("Host","localhost")).andExpect(status().isUnauthorized())
+                .andExpect(header().exists("WWW-Authenticate"));
+        mvc.perform(get(url).header("Host","external.example").header("Authorization",auth)).andExpect(status().isForbidden());
+        mvc.perform(put(url+"/settings").contentType("application/json").content("{}")
+                .header("Host","localhost").header("Authorization",auth)
+                .header("X-Journal-Edit","1").header("Origin","https://external.example")).andExpect(status().isForbidden());
+    }
+
+    private String read() throws Exception {
+        return mvc.perform(get(url).header("Host","localhost").header("Authorization",auth))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control","private, no-store"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+    @Test void refreshLoadsClosedTradesAndOpenPositionsWithoutBrokerCalls() throws Exception {
+        assertTrue(read().contains("No saved session"));
+        Files.createDirectories(folder);
+        var state=new OptionLedger.State();
+        state.mode="LIVE";
+        state.date="2026-12-18";
+        var ticket=OptionBroker.Ticket.newTicket(new OptionPlan("SPY261218C00727000",new BigDecimal("0.69"),
+                new BigDecimal("1.04"),new BigDecimal("0.51")));
+        state.reserve(ticket,"manual",1);
+        var position=state.positions.get("SPY");
+        position.fill=ticket.plan().limit();
+        var path=folder.resolve("session.json");
+        json.writeValue(path.toFile(),state);
+        assertTrue(read().contains("$1.04"));
+        state.finish(position,new BigDecimal("0.51"),2,"stop");
+        json.writeValue(path.toFile(),state);
+        byte[] before=Files.readAllBytes(path);
+        var body=read();
+        assertTrue(body.contains("SPY $727 CALL") && body.contains("$18.00") && body.contains("$982.00"));
+        assertFalse(body.contains(ticket.entry()) || body.contains(token));
+        assertArrayEquals(before,Files.readAllBytes(path));
+        verifyNoInteractions(engine);
+    }
+    @Test void liveSaveReloadAndRestore() throws Exception {
+        var html=read();
+        int start=html.indexOf("const state=")+"const state=".length();
+        var data=json.readTree(html.substring(start,html.indexOf(";",start)));
+        assertEquals(33,data.path("values").size());
+        var body=json.writeValueAsString(new JournalSettings.Update(data.path("revision").asText(),
+                Map.of("symbols","AMD,SPY","max-positions","2"),false));
+        for(int expected:List.of(204,409))
+            mvc.perform(put(url+"/settings").contentType("application/json").content(body).header("Host","localhost")
+                .header("Authorization",auth).header("Origin","http://localhost").header("X-Journal-Edit","1"))
+                .andExpect(status().is(expected));
+        assertEquals(2,engine.rules.limits().positions);
+        assertEquals("AMD,SPY",policy.policy().get("symbols"));
+        var store=new JournalSettings(env,folder,engine,policy);
+        assertEquals("AMD,SPY",store.view().values().get("symbols"));
+        store.save(new JournalSettings.Update(store.view().revision(),Map.of(),true));
+        assertEquals(3,engine.rules.limits().positions);
+        verifyNoInteractions(engine);
+    }
+    @Test void emptySelectionPersistsAndResumesOnlySelectedSetups() throws Exception {
+        var store=new JournalSettings(env,folder,engine,policy);
+        store.save(new JournalSettings.Update(store.view().revision(),Map.of("setups",""),false));
+        var reloaded=new JournalSettings(env,folder,engine,policy);
+        assertTrue(engine.rules.limits().setups.isEmpty());
+        assertEquals("",policy.policy().get("setups"));
+        for(String mode:List.of("PAPER","SANDBOX","LIVE")) {
+            var state=new OptionLedger.State();
+            state.mode=mode;
+            if(mode.equals("PAPER")) new PaperOptionBroker(state,engine.rules);
+            state.configure(engine.rules,java.time.LocalTime.of(16,0));
+            assertTrue(state.entriesHalted());
+            assertTrue(state.full());
+            assertTrue(state.cancelPending(java.time.LocalDate.MAX,java.time.Instant.EPOCH));
+            assertFalse(state.drawdownHalt);
+            assertFalse(state.entryLimitHalt);
+        }
+        reloaded.save(new JournalSettings.Update(reloaded.view().revision(),Map.of("setups","fresh,wick"),false));
+        assertEquals(List.of("fresh","wick"),engine.rules.limits().setups);
+        var state=new OptionLedger.State();
+        state.configure(engine.rules,java.time.LocalTime.of(16,0));
+        assertFalse(state.entriesHalted());
+    }
+
+    @Test void invalidEditsAndRoutingNeverPersist() throws Exception {
+        var store=new JournalSettings(env,folder,engine,policy);
+        var before=store.view();
+        for(var change:List.of(Map.of("enabled","true"),Map.of("routing","SANDBOX"),Map.of("max-positions","0"),
+                Map.of("entry-end","16:00"),Map.of("setups","oops")))
+            assertThrows(ResponseStatusException.class,()->store.save(new JournalSettings.Update(before.revision(),change,false)));
+        assertEquals(before,store.view());
+        assertFalse(Files.exists(folder.resolve("strategy-overrides.json")));
+    }
+}

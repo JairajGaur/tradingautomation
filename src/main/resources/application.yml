@@ -79,6 +79,60 @@ broker:
 
 # ── App (broker-neutral domain config) ─────────────────────────────────────
 app:
+  # Options routing. Spring starts either the Java simulation worker or broker execution.
+  # The account, journal and separately verified sandbox result are mandatory.
+  option-execution:
+    symbols: "${OPTIONS_SYMBOLS:SPY,QQQ,IWM,SPCX,TSLA,NVDA}"
+    next-day-eligible: "${OPTIONS_NEXT_DAY_ELIGIBLE:SPCX,TSLA,NVDA}"
+    setups: "${OPTIONS_SETUPS:fresh,reversal,continuation,wick}"
+    entry-start: "${OPTIONS_ENTRY_START:09:30}"
+    paper-guardrails: "${OPTIONS_PAPER_GUARDRAILS:false}"
+    auto-distance: "${OPTIONS_AUTO_DISTANCE:false}"
+    fresh-stock-stop: "${OPTIONS_FRESH_STOCK_STOP:true}"
+    daily-trade-limit: "${OPTIONS_DAILY_TRADE_LIMIT:0}"
+    max-consecutive-losses: "${OPTIONS_MAX_CONSECUTIVE_LOSSES:0}"
+    daily-loss-limit: "${OPTIONS_DAILY_LOSS_LIMIT:0}"
+    max-otm: "${OPTIONS_MAX_OTM:2}"
+    max-positions: "${OPTIONS_MAX_POSITIONS:3}"
+    max-hold-minutes: "${OPTIONS_MAX_HOLD_MINUTES:30}"
+    max-quote-age-ms: "${OPTIONS_MAX_QUOTE_AGE_MS:5000}"
+    min-active-bars: "${OPTIONS_MIN_ACTIVE_BARS:12}"
+    min-volume-15m: "${OPTIONS_MIN_VOLUME_15M:100}"
+    min-volume-1m: "${OPTIONS_MIN_VOLUME_1M:10}"
+    research-exit-minutes: "${OPTIONS_RESEARCH_EXIT_MINUTES:1}"
+    entry-timeout-seconds: "${OPTIONS_ENTRY_TIMEOUT_SECONDS:60}"
+    initial-balance: "${OPTIONS_INITIAL_BALANCE:1000}"
+    min-premium: "${OPTIONS_MIN_PREMIUM:0.20}"
+    max-premium: "${OPTIONS_MAX_PREMIUM:2.00}"
+    target-pct: "${OPTIONS_TARGET_PCT:50}"
+    stop-buffer-pct: "${OPTIONS_STOP_BUFFER_PCT:5}"
+    max-entry-gap-pct: "${OPTIONS_MAX_ENTRY_GAP_PCT:20}"
+    skip-gap-pct: "${OPTIONS_SKIP_GAP_PCT:25}"
+    min-relative-volume: "${OPTIONS_MIN_RELATIVE_VOLUME:1}"
+    protection-steps: "${OPTIONS_PROTECTION_STEPS:20/0,30/10,40/20}"
+    paper-journal: "${OPTIONS_PAPER_JOURNAL:${user.home}/Library/Application Support/OptionsPaper6-20261218}"
+    roll-time: "${OPTIONS_ROLL_TIME:14:30}"
+    entry-end: "${OPTIONS_ENTRY_END:15:45}"
+    exit-time: "${OPTIONS_EXIT_TIME:15:50}"
+    daily-max-drawdown: ${OPTIONS_DAILY_MAX_DRAWDOWN:100}
+    daily-profit-goal: ${OPTIONS_DAILY_PROFIT_GOAL:250}
+    enabled: ${OPTIONS_LIVE_TRIAL:false}
+    routing: ${OPTIONS_TRIAL_ROUTE:PREVIEW}
+    token: "${APP_OPTIONEXECUTION_TOKEN:}"
+    session-close: "${OPTIONS_TRIAL_CLOSE:16:00}"
+    journal: "${OPTIONS_TRIAL_JOURNAL:}"
+    telegram-chat-id: "${OPTIONS_TRIAL_CHAT_ID:}"
+    ema20-entry: ${OPTIONS_TRIAL_EMA20_ENTRY:false}
+    live-confirmed: ${OPTIONS_LIVE_TRIAL:false}
+    stop-replace-enabled: ${OPTIONS_LIVE_TRIAL:false}
+    automation:
+      enabled: ${OPTIONS_LIVE_TRIAL:false}
+      entries-enabled: ${OPTIONS_LIVE_TRIAL:false}
+      trailing-enabled: ${OPTIONS_LIVE_TRIAL:false}
+      liquidation-enabled: ${OPTIONS_LIVE_TRIAL:false}
+      live-enabled: ${OPTIONS_LIVE_TRIAL:true}
+      sandbox-verified: ${OPTIONS_SANDBOX_VERIFIED:true}
+
   engine:
     # ── THE ONLY SWITCH between paper and live trading ────────────────────
     #   PAPER = Webull SANDBOX endpoint (api.sandbox.webull.com) — no real money

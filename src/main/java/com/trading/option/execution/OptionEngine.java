@@ -1,0 +1,533 @@
+package com.trading.option.execution;
+
+import com.trading.indicator.EmaCalculator;
+import com.trading.indicator.SupertrendCalculator;
+import com.trading.model.Candle;
+import com.trading.option.execution.OptionBroker.Ticket;
+import java.io.IOException;
+import java.math.*;
+import java.time.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+/** Strategy and portfolio policy. Adapters provide bars, authorization and fills only. */
+abstract class OptionEngine {
+    record Rules(LocalTime roll, LocalTime end, LocalTime exit, BigDecimal goal, BigDecimal maxDrawdown, OptionLimits limits) {
+        static final Rules DEFAULT=parse("14:30","15:45","15:50","250");
+        static Rules parse(String roll,String end,String exit,String goal) {
+            return parse(roll,end,exit,goal,"100");
+        }
+        static Rules parse(String roll,String end,String exit,String goal,String maxDrawdown) {
+            return new Rules(LocalTime.parse(roll),LocalTime.parse(end),LocalTime.parse(exit),
+                    new BigDecimal(goal),new BigDecimal(maxDrawdown),OptionLimits.DEFAULT);
+        }
+        static Rules from(java.util.function.Function<String,String> lookup) {
+            var defaults=DEFAULT;
+            java.util.function.BiFunction<String,Object,String> read=(key,value)->
+                    java.util.Objects.requireNonNullElse(lookup.apply(key),value.toString());
+            return new Rules(LocalTime.parse(read.apply("roll-time",defaults.roll)),
+                    LocalTime.parse(read.apply("entry-end",defaults.end)),
+                    LocalTime.parse(read.apply("exit-time",defaults.exit)),
+                    new BigDecimal(read.apply("daily-profit-goal",defaults.goal)),
+                    new BigDecimal(read.apply("daily-max-drawdown",defaults.maxDrawdown)),new OptionLimits(lookup));
+        }
+        Rules {
+            if (roll.isBefore(LocalTime.of(9,30)) || !limits.start.isBefore(end) || !roll.isBefore(end) || !end.isBefore(exit) || !exit.isBefore(LocalTime.of(16,0))
+                    || maxDrawdown.signum()<=0 || maxDrawdown.stripTrailingZeros().scale()>2
+                    || goal.signum()<=0 || goal.stripTrailingZeros().scale()>2)
+                throw new IllegalArgumentException("Invalid options schedule or daily risk settings");
+        }
+        LocalTime adjust(LocalTime time,LocalTime close) {
+            return time.minusMinutes(ChronoUnit.MINUTES.between(close,LocalTime.of(16,0)));
+        }
+        boolean expired(LocalDate expiry,Instant instant,LocalTime close) {
+            var et=instant.atZone(ZoneId.of("America/New_York"));
+            return expiry.isBefore(et.toLocalDate()) || (expiry.equals(et.toLocalDate())
+                    && !et.toLocalTime().isBefore(adjust(roll,close)));
+        }
+    }
+    volatile Rules rules=Rules.DEFAULT;
+    boolean ema20Entry; // Default buy limit is the signal close.
+    final Clock clock;
+    final OptionMarketData market;
+    OptionEngine(Clock clock,OptionMarketData market) {
+        this.clock=clock.withZone(ZoneId.of("America/New_York"));
+        this.market=market;
+    }
+    List<Candle> data(String symbol) { return market.bars(symbol); }
+    final boolean unrestricted() { return paperUniverse() && !rules.limits().paperGuardrails; }
+    boolean paperUniverse() { return false; }
+    List<String> chain(String root, LocalDate expiry) { return market.chain(root,expiry); }
+    private final Map<String,List<String>> chains=new HashMap<>();
+    final void clearChains() { chains.clear(); }
+    private List<String> symbols(String root, LocalDate date) {
+        return chains.computeIfAbsent(root+":"+date,k->chain(root,date));
+    }
+    boolean listed(String root, LocalDate day) { return day.equals(market.expiry(root,day)); }
+    final LocalDate selectedExpiry(String root, LocalDate day) {
+        if(!unrestricted() && rules.expired(day,clock.instant(),closeTime())) {
+            var next=nextListed(root,day.plusDays(1));
+            return next!=null && next.isAfter(day) ? next : null;
+        }
+        if(listed(root,day)) return day;
+        if(rules.limits().nextDay.contains(root) && listed(root,day.plusDays(1)))
+            return day.plusDays(1);
+        return null;
+    }
+    LocalDate nextListed(String root, LocalDate from) { return market.expiry(root,from); }
+    boolean regular(Instant time) {
+        var z=time.atZone(clock.getZone());
+        return tradingDay(z.toLocalDate()) && !z.toLocalTime().isBefore(LocalTime.of(9,30))
+                && z.toLocalTime().isBefore(exchangeClose(z.toLocalDate()));
+    }
+    abstract void authorize(OptionPlan plan);
+    abstract void arm(boolean entry);
+    abstract boolean stopped();
+    abstract LocalTime closeTime();
+    // Published US equity calendar https://www.nyse.com/trade/hours-calendars
+    private static final Set<LocalDate> HOLIDAYS=Set.of(
+            "2026-01-01","2026-01-19","2026-02-16","2026-04-03","2026-05-25",
+            "2026-06-19","2026-07-03","2026-09-07","2026-11-26","2026-12-25",
+            "2027-01-01","2027-01-18","2027-02-15","2027-03-26","2027-05-31",
+            "2027-06-18","2027-07-05","2027-09-06","2027-11-25","2027-12-24",
+            "2028-01-17","2028-02-21","2028-04-14","2028-05-29","2028-06-19",
+            "2028-07-04","2028-09-04","2028-11-23","2028-12-25"
+    ).stream().map(LocalDate::parse).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    static boolean tradingDay(LocalDate day) {
+        return day.getDayOfWeek().getValue()<=5 && !HOLIDAYS.contains(day);
+    }
+    static LocalTime exchangeClose(LocalDate day) {
+        return switch(day.toString()) {
+            case "2026-11-27","2026-12-24","2027-11-26","2028-07-03","2028-11-24" -> LocalTime.of(13,0);
+            default -> LocalTime.of(16,0);
+        };
+    }
+    static void require(boolean ok) {
+        if (!ok) throw new IllegalStateException("Option execution check failed");
+    }
+    // Keep observed minute directions stable when the rolling EMA seed moves forward.
+    private final Map<String,Map<Instant,Integer>> observedSides=new HashMap<>();
+    private int stockDirection(List<Candle> stock) {
+        return OptionSignals.eligibleSide(stock,observedSides.computeIfAbsent(stock.get(0).ticker(),k->new HashMap<>()));
+    }
+    final Map<String,List<Candle>> cache=new HashMap<>();
+    private List<Candle> bars(String symbol) {
+        return cache.computeIfAbsent(symbol,this::data);
+    }
+    final LocalTime flattenAt() {
+        // Leave one poll to settle the last completed minute before the market closes.
+        return unrestricted() ? closeTime().minusMinutes(rules.limits().paperExitMinutes) : rules.adjust(rules.exit(),closeTime());
+    }
+    final boolean window() {
+        var time=LocalTime.now(clock);
+        return !time.isBefore(rules.limits().start) && time.isBefore(unrestricted() ? flattenAt() : rules.adjust(rules.end(),closeTime()));
+    }
+    static boolean expiredEntryWindow(LocalDate expiry, Instant instant) {
+        return Rules.DEFAULT.expired(expiry,instant,LocalTime.of(16,0));
+    }
+    private boolean expired(LocalDate expiry) {
+        return unrestricted() ? expiry.isBefore(LocalDate.now(clock)) : rules.expired(expiry,clock.instant(),closeTime());
+    }
+
+    final Instant lastBar() {
+        return clock.instant().truncatedTo(ChronoUnit.MINUTES).minusSeconds(60);
+    }
+
+    private List<Candle> completed(List<Candle> bars, Instant last, int minimum) {
+        var series = bars.stream().filter(b -> !b.timestamp().isAfter(last)).toList();
+        require(series.size() >= minimum && last.equals(series.get(series.size()-1).timestamp()));
+        for (int i=1; i<series.size(); i++)
+            require(series.get(i).timestamp().isAfter(series.get(i-1).timestamp()));
+        return series;
+    }
+
+    final BigDecimal breakoutLine(String symbol, Instant last) {
+        var bars = completed(bars(symbol), last, 61);
+        var points = OptionSignals.supertrend(bars);
+        var current = points.get(points.size()-1);
+        var previous = points.get(points.size()-2);
+        if (!(current.direction() == SupertrendCalculator.Direction.UP
+                && previous.direction() == SupertrendCalculator.Direction.UP
+                && current.supertrend().compareTo(previous.supertrend()) > 0
+                && previous.candle().timestamp().equals(last.minusSeconds(60))
+                && current.candle().volume() > 0)) return null;
+        return current.supertrend();
+    }
+
+    static BigDecimal protectedPrice(BigDecimal fill, BigDecimal high, BigDecimal base) {
+        return protectedPrice(fill,high,base,OptionLimits.DEFAULT);
+    }
+
+    static BigDecimal protectedPrice(BigDecimal fill, BigDecimal high, BigDecimal base, OptionLimits limits) {
+        for(var step:limits.steps) {
+            if(high.compareTo(fill.multiply(BigDecimal.valueOf(100+step.gain(),2)))>=0)
+                return base.max(fill.multiply(BigDecimal.valueOf(100+step.lock(),2)).setScale(2,RoundingMode.CEILING));
+        }
+        return base;
+    }
+
+    final BigDecimal nextStop(OptionLedger.Position p,Instant last) {
+        var symbol=p.active.plan().symbol();
+        var line=OptionSignals.stopLine(completed(bars(symbol),last,61));
+        var base=line==null?p.stop:p.stop.max(OptionPlan.protectiveStop(line,rules.limits()));
+        if(p.fill==null || p.opened==0) return base;
+        // Paper confirms the prior minute's fill at the following poll.
+        long first=p.simulated.isEmpty() ? (p.opened+59)/60*60 : p.opened/60*60;
+        var high=bars(symbol).stream().filter(c->c.timestamp().getEpochSecond()>=first
+                && !c.timestamp().isAfter(last) && regular(c.timestamp()) && c.volume()>0)
+                .map(Candle::high).max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
+        return protectedPrice(p.fill,high,base,rules.limits());
+    }
+
+    synchronized OptionPlan preview(String symbol, BigDecimal limit) {
+        cache.clear(); chains.clear();
+        return plan(symbol,limit,"",null);
+    }
+
+    static void checkDistance(OptionPlan plan, String key, OptionLedger.State state, Candle optionBar) {
+        checkDistance(plan,key,state,optionBar,OptionLimits.DEFAULT);
+    }
+
+    static void checkDistance(OptionPlan plan,String key,OptionLedger.State state,Candle optionBar,OptionLimits limits) {
+        for(String setup:List.of("fresh","reversal","continuation","wick"))
+            if(!limits.autoDistance && key.startsWith(plan.symbol()+"-"+setup+"-")) return;
+        var limit=plan.limit();
+        var gap=limit.subtract(plan.stop());
+        if (gap.compareTo(limit.multiply(limits.skipGap))>0
+                || (state!=null && state.skippedEntries.contains(key))) {
+            if(state!=null) state.skippedEntries.add(key);
+            throw new IllegalArgumentException("Skip this signal: initial stop distance exceeded "+limits.skipGap.movePointRight(2)+"%");
+        }
+        if (gap.compareTo(limit.multiply(limits.waitGap))>0) {
+            if(state!=null) state.waitingPremiums.putIfAbsent(key,limit);
+            throw new IllegalArgumentException("Wait for a pullback to "+limits.waitGap.movePointRight(2)+"% stop distance or less");
+        }
+        // Only reconsider on an independently qualifying bar, never park an order.
+        if(state!=null && state.waitingPremiums.containsKey(key)) {
+            if(limit.compareTo(state.waitingPremiums.get(key))>=0)
+                throw new IllegalArgumentException("Waiting for a lower entry premium");
+            if(optionBar==null || !plan.symbol().equals(optionBar.ticker())
+                    || optionBar.close().compareTo(optionBar.open())<=0)
+                throw new IllegalArgumentException("Waiting for a completed green M1 option candle");
+        }
+    }
+
+    List<Candle> quarterHours(String root) { return market.stockQuarterHours(root); }
+
+    private OptionSignals.StockTrend trend(String root,Instant last) {
+        return OptionSignals.stockTrend(root,cache.computeIfAbsent(root+":M15",k->quarterHours(root)),last);
+    }
+
+    private static Candle flipReference(List<Candle> stock,String symbol,String key,Instant last) {
+        var flip=Instant.parse(key.substring((symbol+"-fresh-").length()));
+        require(flip.isBefore(last) && !flip.isBefore(last.minusSeconds(180)));
+        return stock.stream().filter(b->b.timestamp().equals(flip)).findFirst()
+                .orElseThrow(()->new IllegalArgumentException("Missing stock minute at option flip"));
+    }
+
+    private OptionPlan plan(String symbol, BigDecimal limit, String key, OptionLedger.State state) {
+        var c = OptionPlan.contract(symbol, LocalDate.now(clock),paperUniverse(),expired(LocalDate.now(clock)),rules.limits());
+        var last = lastBar();
+        if (expired(c.expiry()))
+            throw new IllegalArgumentException("Same-day entry window closed");
+        require(c.expiry().equals(selectedExpiry(c.underlying(),LocalDate.now(clock))));
+        var stock=completed(bars(c.underlying()),last,600);
+        var closes=stock.stream().map(Candle::close).toList();
+        if(key.startsWith(symbol+"-fresh-")) {
+            var ref=flipReference(stock,symbol,key,last);
+            require(ref.ticker().equals(c.underlying()) && ref.volume()>0
+                    && ref.low().signum()>0 && ref.high().compareTo(ref.low())>=0);
+        }
+        boolean wick=key.startsWith(symbol+"-wick-");
+        if(wick) {
+            var rejection=OptionSignals.rejection(stock);
+            require(rejection!=null && key.equals(symbol+"-wick-"+rejection));
+        } else if (!key.isEmpty() && !key.startsWith("manual-")) {
+            int side=c.type()==com.trading.option.OptionContract.Type.CALL ? 1 : -1;
+            if(stockDirection(stock)!=side)
+                throw new IllegalArgumentException("Stock EMA600 breakout needs M15 and M5 confirmation");
+            if(trend(c.underlying(),last).direction()!=side)
+                throw new IllegalArgumentException("Underlying M15 EMA9/20 direction does not confirm this setup");
+        }
+        var breakout=breakoutLine(symbol,last);
+        if(breakout==null || limit==null || limit.compareTo(breakout)<=0)
+            throw new IllegalArgumentException("Option Supertrend breakout unavailable for "+symbol);
+        var optionBars=completed(bars(symbol),last,61);
+        var line=OptionSignals.stopLine(optionBars);
+        if(line==null) throw new IllegalArgumentException("Missing Supertrend stop for "+symbol);
+        var proposed=OptionPlan.create(c,limit,line,closes.get(closes.size()-1),
+                EmaCalculator.calculate(closes,600),wick,symbols(c.underlying(),c.expiry()),unrestricted(),rules.limits());
+        if(!unrestricted()) checkDistance(proposed,key,state,optionBars.get(optionBars.size()-1),rules.limits());
+        return proposed;
+    }
+
+    final Ticket enter(OptionBroker broker, OptionLedger book, String symbol, BigDecimal limit,
+                         String signal, Instant last) throws IOException {
+        require(!paperUniverse() || broker instanceof PaperOptionBroker);
+        arm(true);
+        book.state.configure(rules,closeTime());
+        require(!book.state.entriesHalted() && last.equals(lastBar()));
+        var plan=plan(symbol,limit,signal,book.state);
+        authorize(plan);
+        broker.checkExposure(com.trading.option.OptionContract.parse(symbol));
+        var ticket=Ticket.newTicket(plan);
+        arm(true);
+        require(last.equals(lastBar()));
+        var expiry=com.trading.option.OptionContract.parse(symbol).expiry();
+        require(!expired(expiry));
+        String root=OptionLedger.root(ticket);
+        var reference=rules.limits().freshStockStop && signal.startsWith(symbol+"-fresh-")
+                ? flipReference(bars(root),symbol,signal,last) : null;
+        book.state.reserve(ticket,signal,clock.instant().getEpochSecond());
+        if(reference!=null) setStockStop(book.state.positions.get(root),reference);
+        book.save();
+        try {
+            arm(true);
+            require(last.equals(lastBar()) && !expired(expiry));
+        } catch (RuntimeException beforeSubmission) {
+            // Only release a reservation when the broker has never been called.
+            book.state.positions.remove(OptionLedger.root(ticket));
+            book.save();
+            throw beforeSubmission;
+        }
+        broker.place(ticket);
+        return ticket;
+    }
+
+    static boolean eligibleFlip(OptionLedger.State state,OptionSignals.Signal signal) {
+        for(var trade:state.trades) {
+            if(!signal.symbol().equals(trade.ticket().plan().symbol())
+                    || signal.flip().getEpochSecond()>trade.closed()) continue;
+            if("stop".equals(trade.reason())) return false;
+            if("stock stop".equals(trade.reason())) {
+                // Only an independent Reversal bar wholly after the confirmed exit can reuse the flip.
+                if(!trade.signal().startsWith(signal.symbol()+"-fresh-")
+                        || !signal.key().startsWith(signal.symbol()+"-reversal-")
+                        || signal.bar().getEpochSecond()<=trade.closed()) return false;
+            }
+        }
+        return !signal.key().contains("-fresh-")
+                || !state.alerted.contains(signal.symbol()+"-reversal-"+signal.flip());
+    }
+
+    boolean includeSetup(OptionSignals.Signal signal) { return true; }
+
+    private List<OptionSignals.Signal> scan(Instant last, OptionLedger.State state) {
+        var signals=new ArrayList<OptionSignals.Signal>();
+        var day=LocalDate.now(clock);
+        for (String etf:rules.limits().symbols) {
+            try {
+                var expiry=selectedExpiry(etf,day);
+                if(expiry==null || expired(expiry)) continue;
+                var stock=completed(bars(etf),last,600);
+                var spot=stock.get(stock.size()-1).close();
+                int normal=spot.compareTo(EmaCalculator.calculate(stock.stream().map(Candle::close).toList(),600));
+                var rejection=rules.limits().setups.contains("wick") ? OptionSignals.rejection(stock) : null;
+                for(int direction:new int[]{-1,1}) {
+                    if(direction!=normal && !(direction<0 && rejection!=null)) continue;
+                    var type=direction>0 ? com.trading.option.OptionContract.Type.CALL : com.trading.option.OptionContract.Type.PUT;
+                    var wick=direction<0 ? rejection : null;
+                    // An unavailable M15 feed must not suppress a valid 5M rejection on the PUT side.
+                    if(wick==null) {
+                        try {
+                            if(stockDirection(stock)!=direction) continue;
+                            if(trend(etf,last).direction()!=direction) continue;
+                        } catch(RuntimeException missing) {
+                            state.gaps++;
+                            continue;
+                        }
+                    }
+                    var nearby=com.trading.option.OptionContract.nearby(symbols(etf,expiry),etf,expiry,type,spot,rules.limits().depth);
+                    if (nearby.isEmpty()) state.gaps++;
+                    for (var contract : nearby) {
+                        String symbol=contract.occSymbol();
+                        List<Candle> raw;
+                        try { raw=bars(symbol); }
+                        catch(RuntimeException unavailable) { state.gaps++; continue; }
+                        if (raw.size()<61 || raw.stream().noneMatch(c->last.equals(c.timestamp()))) {
+                            state.gaps++;
+                            continue;
+                        }
+                        OptionSignals.Signal signal;
+                        try {
+                            var bars=completed(raw,last,61);
+                            signal=OptionSignals.evaluate(symbol,bars,wick,ema20Entry,rules.limits());
+                            if(signal==null || !includeSetup(signal)) continue;
+                            if(OptionSignals.stopLine(bars)==null) {
+                                state.missingStopLines++;
+                                continue;
+                            }
+                        } catch (SetupEvaluator.Unavailable unavailable) {
+                            throw unavailable;
+                        } catch (RuntimeException invalid) {
+                            // Bad candles for one strike must not suppress the remaining strikes.
+                            state.gaps++;
+                            continue;
+                        }
+                        if (eligibleFlip(state,signal) && OptionPlan.validPremium(signal.premium(),unrestricted(),rules.limits()))
+                            signals.add(signal);
+                    }
+                }
+            } catch(SetupEvaluator.Unavailable failure) { throw failure; }
+            catch(RuntimeException unavailable) { state.gaps++; }
+        }
+        signals.sort(Comparator.comparingLong(OptionSignals.Signal::volume).reversed()
+                .thenComparing(OptionSignals.Signal::symbol));
+        return signals;
+    }
+
+
+    // Do not overwrite completed candles or change the indicator-based stop calculation.
+    final void sampleRiskQuotes(OptionLedger.State s) {
+        if(paperUniverse() || s.drawdownHalt) return;
+        var held=s.positions.values().stream().filter(p->p.fill!=null && !p.flatten).toList();
+        if(held.isEmpty()) return;
+        try {
+            var names=held.stream().map(p->p.active.plan().symbol()).toList();
+            var quotes=new ArrayList<OptionMarketData.Quote>();
+            for(int i=0;i<names.size();i+=3)
+                quotes.addAll(market.quotes(names.subList(i,Math.min(i+3,names.size()))));
+            long now=clock.millis();
+            for(var p:held) for(var q:quotes) {
+                if(!p.active.plan().symbol().equals(q.symbol()) || q.price().signum()<=0
+                        || q.millis()<=p.riskQuoteMillis || q.millis()<p.submitted*1000
+                        || q.millis()>now || now-q.millis()>rules.limits().quoteAge) continue;
+                p.riskQuote=q.price();
+                p.riskQuoteMillis=q.millis();
+            }
+        } catch(RuntimeException missing) {
+            // Completed marks remain available when the snapshot service fails.
+            s.gaps++;
+        }
+    }
+
+    final void enforceDrawdown(OptionLedger book,OptionBroker broker,boolean liquidation) throws IOException {
+        var s=book.state;
+        s.markEquity();
+        book.save(); // Persist the latch before requesting any broker changes.
+        if(!s.drawdownHalt || !liquidation) return;
+        RuntimeException failure=null;
+        for(var p:List.copyOf(s.positions.values())) {
+            if(p.flatten) continue; // Existing exit is already supervised by the regular cycle.
+            try {
+                new OptionLifecycle(book,broker,p).reconcile(clock.instant().getEpochSecond(),
+                        true,true,false,()->null);
+            } catch(RuntimeException problem) {
+                // One unresolved sibling must not prevent attempts on other strategy tickets.
+                failure=problem;
+            }
+        }
+        if(failure!=null) throw failure;
+    }
+
+    static void setStockStop(OptionLedger.Position p,Candle reference) {
+        var contract=com.trading.option.OptionContract.parse(p.active.plan().symbol());
+        require(reference.ticker().equals(contract.underlying()) && reference.low().signum()>0
+                && reference.high().compareTo(reference.low())>=0);
+        p.stockStop=contract.type()==com.trading.option.OptionContract.Type.CALL ? reference.low() : reference.high();
+        p.stockReference=reference.timestamp().getEpochSecond();
+    }
+
+    static boolean stockCrossed(OptionLedger.Position p,List<Candle> history,Instant last) {
+        if(p.stockStop==null) return false;
+        var contract=com.trading.option.OptionContract.parse(p.active.plan().symbol());
+        int beyond=contract.type()==com.trading.option.OptionContract.Type.CALL ? -1 : 1;
+        // Catch up after a missed poll. The reference and all pre-entry bars are ineligible.
+        return history.stream().anyMatch(b->b.ticker().equals(contract.underlying())
+                && b.timestamp().getEpochSecond()>p.stockReference
+                && b.timestamp().plusSeconds(60).getEpochSecond()>p.submitted
+                && !b.timestamp().isAfter(last) && b.volume()>0 && b.close().signum()>0
+                && b.close().compareTo(p.stockStop)==beyond);
+    }
+
+    final void cycle(OptionLedger book, OptionBroker broker, boolean entries, boolean trail,
+                     boolean liquidation) throws IOException {
+        cache.clear(); chains.clear();
+        var s=book.state;
+        s.configure(rules,closeTime());
+        var last=lastBar();
+        var now=LocalTime.now(clock);
+        boolean cutoff=!now.isBefore(flattenAt());
+        boolean stale=false;
+        for(var p:s.positions.values()) {
+            try {
+                p.markTime=last.getEpochSecond();
+                var candles=bars(p.active.plan().symbol());
+                broker.observe(p,candles.stream().filter(c->regular(c.timestamp())).toList(),last);
+                p.mark=candles.stream().filter(c->last.equals(c.timestamp()) && c.volume()>0)
+                        .map(Candle::close).findFirst().orElseThrow();
+            } catch(RuntimeException missing) {
+                p.markTime=0;
+                stale=true;
+                s.gaps++;
+            }
+        }
+        // Resting exits may already have filled before this candle closed.
+        // Settle them before recording portfolio equity at the new marks.
+        RuntimeException failure=null;
+        var occupied=Set.copyOf(s.positions.keySet());
+        for(var p:List.copyOf(s.positions.values())) {
+            try {
+                var lifecycle=new OptionLifecycle(book,broker,p);
+                if(liquidation && p.stockStop!=null && !p.flatten && !cutoff && !s.drawdownHalt) {
+                    try {
+                        var stock=bars(OptionLedger.root(p.active));
+                        if(stockCrossed(p,stock,last)) p.stockExit=true;
+                        else if(stock.stream().noneMatch(b->last.equals(b.timestamp()))) s.gaps++;
+                    } catch(RuntimeException unavailable) {
+                        s.gaps++; // Keep supervising the option bracket during stock data outages.
+                    }
+                }
+                lifecycle.reconcile(clock.instant().getEpochSecond(),
+                        liquidation && (cutoff || stopped() || s.drawdownHalt || p.stockExit),liquidation,trail && !stopped() && !s.drawdownHalt,()->{
+                            var next=nextStop(p,last);
+                            require(last.equals(lastBar()));
+                            return next;
+                        });
+            } catch(RuntimeException problem) {
+                if (!paperUniverse()) {
+                    var trace=problem.getStackTrace();
+                    String location=Arrays.stream(trace)
+                            .filter(f->f.getClassName().startsWith("com.trading.option.execution."))
+                            .map(f->f.getMethodName()+" line "+f.getLineNumber()).findFirst().orElse("unknown");
+                    System.getLogger(OptionEngine.class.getName()).log(System.Logger.Level.ERROR,
+                            "Options reconciliation failed for {0} at {1}, pending stop {2}, flattening {3}, closing {4}",
+                            p.active.plan().symbol(),location,p.pendingStop,p.flatten,p.closeId!=null);
+                }
+                failure=problem;
+            }
+        }
+        sampleRiskQuotes(s);
+        enforceDrawdown(book,broker,liquidation);
+        if(failure!=null) throw failure;
+        if(s.entriesHalted() || !entries || !liquidation || !trail || stopped() || !window()
+                || now.getSecond()<5 || s.scanned>=last.getEpochSecond()) return;
+        s.scanned=last.getEpochSecond();
+        s.checks++;
+        book.save();
+        var candidates=scan(last,s);
+        for(var candidate:candidates) {
+            if(s.alerted.contains(candidate.key())) continue;
+            OptionPlan proposed;
+            try { proposed=plan(candidate.symbol(),candidate.premium(),candidate.key(),s); }
+            catch(IllegalArgumentException invalid) { continue; }
+            s.alerted.add(candidate.key());
+            var root=com.trading.option.OptionContract.parse(candidate.symbol()).underlying();
+            var confirmation=candidate.key().contains("-wick-") ? null : trend(root,candidate.bar());
+            s.messages.add(OptionReport.signal(s.mode,candidate,proposed,confirmation));
+        }
+        book.save();
+        for(var candidate:candidates) {
+            if((stale && !s.research()) || s.full()) break;
+            var root=com.trading.option.OptionContract.parse(candidate.symbol()).underlying();
+            if(occupied.contains(root) || s.positions.containsKey(root)
+                    || s.trades.stream().anyMatch(t->t.signal().equals(candidate.key()))) continue;
+            OptionPlan proposed;
+            try { proposed=plan(candidate.symbol(),candidate.premium(),candidate.key(),s); }
+            catch(IllegalArgumentException invalid) { continue; }
+            if(!s.affordable(proposed)) continue;
+            enter(broker,book,candidate.symbol(),candidate.premium(),candidate.key(),candidate.bar());
+        }
+        book.save();
+    }
+}

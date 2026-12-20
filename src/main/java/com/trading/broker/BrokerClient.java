@@ -37,6 +37,11 @@ import java.util.Map;
  * {@link com.trading.webull.WebullV3Client}.</p>
  */
 public interface BrokerClient {
+    /** Empty Optional means the adapter lacks chain discovery. An empty list means no listings. */
+    default java.util.Optional<List<String>> listedOptions(String root, java.time.LocalDate expiry) {
+        return java.util.Optional.empty();
+    }
+
 
     // -----------------------------------------------------------------------
     // Accounts

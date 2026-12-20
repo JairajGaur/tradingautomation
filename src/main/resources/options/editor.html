@@ -1,0 +1,173 @@
+<div id="live-panel">
+<button id="live-switch" type="button" role="switch" aria-label="Live trading" disabled>Live trading · Checking…</button>
+<span id="live-message" role="status"></span>
+</div>
+<div id="paper-panel">
+<button id="paper-switch" type="button" role="switch" aria-label="Paper trading" disabled>Paper trading · Checking…</button>
+<span id="paper-message" role="status"></span>
+</div>
+<details id="limits"><summary><strong>Play symbols &amp; guardrails</strong><span id="scope">{{mode}} settings</span><em id="source"></em></summary>
+<p>Changes apply from the next {{mode}} cycle, including exit checks on open positions. Existing targets and journal balances stay in place. Saved changes override startup values for this journal.</p>
+<form autocomplete="off" id="settings">
+<footer><button type="submit">Save changes</button><button type="button" id="reset" class="secondary">Restore startup values</button><output role="status"></output></footer>
+</form></details>
+<script nonce="{{nonce}}">
+'use strict';
+const state={{data}};
+function entrySwitch(route,label,value){
+ const toggle=document.querySelector('#'+route+'-switch'),message=document.querySelector('#'+route+'-message');
+ const on=value===true,live=route==='live';
+ toggle.setAttribute('aria-checked',String(on));
+ toggle.textContent=label+' · '+(on?'ON':'OFF');
+ toggle.disabled=value==null;
+ message.textContent=toggle.disabled?'{{mode}} mode. Route unavailable.':
+   !live && '{{mode}}'!=='PAPER'?'Saved preference. Paper worker inactive in {{mode}} mode.':
+   on?'New entries subject to enabled setups and applicable limits.':'New entries paused. Open positions remain managed.';
+ toggle.onclick=async()=>{
+  const confirmation=live&&!on?prompt('New options orders can use real money. Type ENABLE LIVE to resume.'):'';
+  if(live&&!on && confirmation!=='ENABLE LIVE')return;
+  toggle.disabled=true;
+  message.textContent='Waiting for the current execution cycle to finish…';
+  try{
+   const response=await fetch(location.pathname+'/'+route+'-entries',{method:'PUT',
+    headers:{'Content-Type':'application/json','X-Journal-Edit':'1'},
+    body:JSON.stringify({revision:state.revision,enabled:!on,confirmation})});
+   if(response.status===204){location.reload();return}
+  }catch{}
+  toggle.textContent=label+' · Verify';
+  message.textContent='Change unconfirmed. Refresh to check the current setting.';
+ };
+}
+entrySwitch('live','Live trading',state.liveEntries);
+entrySwitch('paper','Paper trading',state.paperEntries);
+const form=document.querySelector('#settings'), statusLine=form.querySelector('output');
+document.querySelector('#source').textContent=!state.values.setups.trim()?'New trades paused':state.overridden?'Custom settings':'Startup values';
+document.querySelector('#refresh').onclick=()=>location.reload();
+function protectionEditor(initial){
+ const box=document.createElement('fieldset');
+ box.className='protection';
+ box.innerHTML='<legend>Progressive profit protection</legend><p>Percentages are measured from the option fill. A 0% floor means breakeven before costs. A tighter stop stays in place.</p><div class="step-grid"><strong>Gain trigger (%)</strong><strong>Stop floor (%)</strong><strong>Example · $1 entry</strong><span></span></div><div class="steps"></div><button type="button" class="secondary">+ Add step</button> <span role="status"></span>';
+ const rows=box.querySelector('.steps'),note=box.querySelector('[role=status]');
+ function update(){
+  const values=[];
+  let gain=0,floor=-1;
+  for(const row of rows.children){
+   const [a,b]=row.querySelectorAll('input');
+   const x=a.valueAsNumber,y=b.valueAsNumber;
+   a.setCustomValidity(x<=gain?'Gain triggers must increase.':'');
+   b.setCustomValidity(y>=x?'Keep the floor below the gain trigger.':y<=floor?'Stop floors must increase.':'');
+   row.querySelector('span').textContent=a.validity.valid && b.validity.valid?
+    '$'+(1+x/100).toFixed(2)+' → $'+(1+y/100).toFixed(2):'Check values';
+   values.push(a.value+'/'+b.value);
+   gain=x;floor=y;
+  }
+  note.textContent=values.length?'Both columns must increase from top to bottom.':'Off · Supertrend stops still apply.';
+  return values.join(',')||'OFF';
+ }
+ function add(pair){
+  const row=document.createElement('div');row.className='step-grid';
+  row.innerHTML='<input aria-label="Gain trigger (%)" type="number" min="1" max="100000" required><input aria-label="Stop floor (%)" type="number" min="0" max="99999" required><span></span><button class="secondary" type="button">Remove</button>';
+  const inputs=row.querySelectorAll('input');
+  inputs.forEach((input,i)=>input.value=pair[i]);
+  row.querySelector('button').onclick=()=>{row.remove();update()};
+  rows.append(row);
+  return inputs[0];
+ }
+ if(initial.toUpperCase()!=='OFF')initial.split(',').forEach(pair=>add(pair.trim().split('/').map(Number)));
+ box.querySelector(':scope > button').onclick=()=>{add(['','']).focus();update()};
+ rows.oninput=update;
+ const original=update();
+ return {box,value:()=>{const next=update();return next===original?initial:next}};
+}
+const protection=protectionEditor(state.values['protection-steps']);
+const groups=[
+ ['Symbols & signals',
+ ['symbols','Play symbols','Comma-separated roots, in scan order'],
+ ['next-day-eligible','Next-day fallback symbols','If today has no expiry, allow tomorrow’s listed expiry for these symbols. Leave blank for none. After a guarded rollover, all symbols use the next listed expiry.'],
+ ['setups','Enabled setups'],
+ ['max-otm','OTM strikes beyond ATM','0–20']],
+ ['Portfolio limits',
+ ['paper-guardrails','Apply guardrails in paper mode','No effect on live or sandbox'],
+ ['initial-balance','New journal balance ($)','Existing balances carry forward'],
+ ['max-positions','Concurrent positions','Includes pending entries'],
+ ['daily-profit-goal','Realized profit goal ($)'],['daily-max-drawdown','Daily drawdown ($)','Triggers supervised liquidation'],
+ ['daily-trade-limit','Daily trade count','0 disables the limit'],['daily-loss-limit','Daily realized loss limit ($)','Pause entries for the session when net losses on closed trades reach this amount. Open trades stay managed. 0 disables this limit.'],
+ ['max-consecutive-losses','Consecutive losses','0 disables the limit']],
+ ['Session times · Eastern',
+ ['entry-start','First entry'],['roll-time','Switch to next expiry'],['entry-end','Stop entries'],['exit-time','Start closing positions'],
+ ['max-hold-minutes','Maximum hold (min)'],['entry-timeout-seconds','Entry timeout (sec)','1–60 seconds'],
+ ['research-exit-minutes','Research exit (min)','Minutes before market close']],
+ ['Premiums & protection',
+ ['min-premium','Minimum premium ($)'],['max-premium','Maximum premium ($)'],['target-pct','Profit target (%)'],
+ ['stop-buffer-pct','Supertrend buffer (%)'],['protection-steps'],
+ ['fresh-stock-stop','Fresh breakout stock stop'],['auto-distance','Apply gap limits to auto entries'],
+ ['max-entry-gap-pct','Wait above gap (%)'],['skip-gap-pct','Skip above gap (%)']],
+ ['Data & volume',
+ ['max-quote-age-ms','Quote age limit (ms)'],['min-active-bars','Active bars out of 15'],['min-volume-15m','15-bar volume'],
+ ['min-volume-1m','Latest minute volume'],['min-relative-volume','Relative volume (×)']]];
+for(const [title,...fields] of groups){
+ const box=document.createElement('fieldset');box.append(document.createElement('legend'));box.firstChild.textContent=title;
+ for(const [key,label,hint] of fields){
+  if(key==='protection-steps'){box.append(protection.box);continue}
+  if(key==='setups'){
+   const block=document.createElement('fieldset');block.className='setup-list';
+   const legend=document.createElement('legend');legend.textContent=label;block.append(legend);
+   const enabled=state.values.setups.toLowerCase().split(',').map(s=>s.trim());
+   for(const [id,name] of [['fresh','Fresh Breakout'],['reversal','Reversal'],['continuation','Continuation'],['wick','Whack-a-Mole']]){
+    const item=document.createElement('label'),check=document.createElement('input');
+    check.type='checkbox';check.name='setups';check.value=id;check.checked=enabled.includes(id);
+    item.append(check,name);block.append(item);
+   }
+   const note=document.createElement('span');note.setAttribute('role','status');
+   function explain(){
+    const any=block.querySelector('input:checked');
+    note.className=any?'':'loss';
+    note.textContent=any?'Clear all and save to pause new trades.':'No setups selected. Saving blocks new entries and requests cancellation of pending entries. Protective exits stay active.';
+   }
+   block.addEventListener('change',explain);block.append(note);explain();box.append(block);continue;
+  }
+  const row=document.createElement('label');row.textContent=label;
+  const value=state.values[key],flag=['paper-guardrails','fresh-stock-stop','auto-distance'].includes(key);
+  const field=document.createElement(flag?'select':'input');field.name=key;
+  if(flag){field.add(new Option('On','true'));field.add(new Option('Off','false'))}
+  else if(['entry-start','roll-time','entry-end','exit-time'].includes(key))field.type='time';
+  else if(!['symbols','next-day-eligible','setups','protection-steps'].includes(key)){
+   field.type='number';field.min='0';field.step=['initial-balance','daily-profit-goal','daily-max-drawdown','daily-loss-limit','min-premium','max-premium','min-relative-volume'].includes(key)||key.endsWith('-pct')?'0.01':'1';
+  }else row.className='wide';
+  field.required=key!=='next-day-eligible';field.value=flag?value.toLowerCase():value;
+  row.append(field);if(hint){const note=document.createElement('span');note.textContent=hint;row.append(note)}
+  box.append(row);
+ }
+ form.insertBefore(box,form.querySelector('footer'));
+}
+async function save(reset){
+ const changes={},diff=[];
+ const data=new FormData(form);
+ data.set('protection-steps',protection.value());
+ data.set('setups',data.getAll('setups').join(','));
+ for(const [key,value] of data){
+  if(value.trim()!==state.values[key]){
+   changes[key]=value.trim();
+   if(key==='protection-steps'){
+    diff.push('Progressive protection → '+(value==='OFF'?'OFF':value.split(',').map(pair=>{
+     const [gain,floor]=pair.split('/');return '+'+gain+'% gain → '+floor+'% floor';
+    }).join(', ')));continue;
+   }
+   diff.push(key+'  '+state.values[key]+' → '+(value.trim()|| (key==='setups'?'PAUSE NEW TRADES':'none')));
+  }
+ }
+ if(!reset&&!diff.length){statusLine.textContent='No changes';return}
+ const action=reset?'Remove all saved overrides and restore startup values?':diff.join('\n');
+ if(!confirm('Apply to {{mode}} from the next cycle? Open positions may be affected.\n\n'+action))return;
+ const buttons=form.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);
+ try{
+  const response=await fetch(location.pathname+'/settings',{method:'PUT',headers:{'Content-Type':'application/json','X-Journal-Edit':'1'},
+    body:JSON.stringify({revision:state.revision,changes:reset?{}:changes,reset})});
+  if(response.status===204){location.reload();return}
+  statusLine.textContent=response.status===409?'Settings changed. Refresh before saving.':response.status===400?'Invalid settings. Check symbols, times, ranges and protection steps.':'Save failed. Refresh to verify settings.';
+ }catch{statusLine.textContent='Connection lost. Refresh to verify settings.'}
+ finally{buttons.forEach(b=>b.disabled=false)}
+}
+form.onsubmit=e=>{e.preventDefault();save(false)};
+document.querySelector('#reset').onclick=()=>save(true);
+</script>

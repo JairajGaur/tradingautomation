@@ -68,6 +68,15 @@ public class TelegramChannelSender {
      * @return true if the send was attempted (token + chat id present), false otherwise
      */
     public boolean send(String chatId, String text) {
+        return send(chatId,text,false);
+    }
+
+    /** The persistent paper outbox needs an actual Telegram acknowledgement. */
+    public boolean sendConfirmed(String chatId,String text) {
+        return send(chatId,text,true);
+    }
+
+    private boolean send(String chatId,String text,boolean confirmed) {
         if (!isConfigured() || chatId == null || chatId.isBlank()) return false;
         String token = props.notifications().telegramBotToken().trim();
         try {
@@ -81,6 +90,10 @@ public class TelegramChannelSender {
                     .post(RequestBody.create(payload, JSON))
                     .build();
             try (Response resp = http.newCall(req).execute()) {
+                if (confirmed) {
+                    return resp.isSuccessful() && resp.body()!=null
+                            && mapper.readTree(resp.body().string()).path("ok").asBoolean(false);
+                }
                 if (!resp.isSuccessful()) {
                     String body = resp.body() != null ? resp.body().string() : "";
                     log.warn("[TelegramChannelSender] send failed: HTTP {} {}", resp.code(),
@@ -90,6 +103,7 @@ public class TelegramChannelSender {
             return true;
         } catch (Exception e) {
             // Fail-safe: a notification error must never affect scanning/trading.
+            if (confirmed) return false;
             log.warn("[TelegramChannelSender] send error (ignored): {}", e.getMessage());
             return true;
         }

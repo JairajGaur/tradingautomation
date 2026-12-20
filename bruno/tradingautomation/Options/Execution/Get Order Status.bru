@@ -1,0 +1,34 @@
+meta {
+  name: Get Order Status
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/options/execution/brackets/{{optionSymbol}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{optionExecutionToken}}
+}
+
+headers {
+  Accept: application/json
+}
+
+script:pre-request {
+  if (!/^http:\/\/(localhost|127\.0\.0\.1):[0-9]{1,5}$/.test(bru.getEnvVar('baseUrl'))) {
+    throw new Error('Use a loopback baseUrl for option execution.');
+  }
+  if (!/^(SPY|QQQ|IWM)[0-9]{6}[CP][0-9]{8}$/.test(bru.getEnvVar('optionSymbol'))) {
+    throw new Error('Set optionSymbol to a same-day SPY, QQQ or IWM OCC symbol.');
+  }
+}
+
+docs {
+  Inspect the current ticket and all three broker orders for this contract.
+
+  Set optionExecutionToken as a secret in the selected Bruno environment. Use the application bearer token, never broker credentials.
+}
