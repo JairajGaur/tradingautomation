@@ -604,5 +604,5 @@ app:
     m1-bars: 200                    # entry timing / today's session
     ema-periods: [9, 20, 50]        # fast, day-trade EMA set
     pool-size: 2                    # async review workers
-    log-json: true                  # also write a per-review JSON sidecar
+    log-json: false                 # keep structured log entries without per-review files
     json-dir: "logs/alert-reviews"
