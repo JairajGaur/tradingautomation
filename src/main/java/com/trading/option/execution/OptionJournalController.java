@@ -21,6 +21,7 @@ final class OptionJournalController {
     private final String token,mode;
     private final Path active,live;
     private final JournalSettings settings;
+    private final NotificationControl notificationControl;
     private final ObjectMapper json=new ObjectMapper();
 
     OptionJournalController(Environment env,Optional<OptionExecutionController> execution,
@@ -39,6 +40,8 @@ final class OptionJournalController {
         };
         settings=active==null?null:new JournalSettings(env,active,
                 execution.<OptionEngine>map(OptionExecutionController::execution).orElseGet(()->paper.orElseThrow().engine()),policy);
+        Path notifDir = active!=null ? active : (live!=null ? live : null);
+        notificationControl = notifDir!=null ? new NotificationControl(notifDir) : null;
     }
 
     @ModelAttribute
@@ -64,6 +67,13 @@ final class OptionJournalController {
         }
     }
 
+    /** Exposed so AlertEngine can check runtime notification switches. */
+    public NotificationControl notificationControl() { return notificationControl; }
+
+    /** Publish NotificationControl as a Spring bean so AlertEngine can inject it. */
+    @org.springframework.context.annotation.Bean
+    public NotificationControl notificationControlBean() { return notificationControl; }
+
     @GetMapping(produces=MediaType.TEXT_HTML_VALUE)
     String page(@RequestParam(defaultValue="live") String report,HttpServletResponse res) throws IOException {
         boolean showLive="live".equals(report);
@@ -84,7 +94,8 @@ final class OptionJournalController {
                 body=JournalPage.render(state,Files.getLastModifiedTime(file).toInstant());
             }
         }
-        return JournalPage.decorate(body,mode,settings==null?null:settings.view(),nonce);
+        return JournalPage.decorate(body,mode,settings==null?null:settings.view(),
+                notificationControl==null?null:notificationControl.view(),nonce);
     }
 
     @PutMapping(path="/paper-entries",consumes=MediaType.APPLICATION_JSON_VALUE)
@@ -106,5 +117,12 @@ final class OptionJournalController {
     void save(@RequestBody JournalSettings.Update update) throws IOException {
         if(settings==null) throw new ResponseStatusException(HttpStatus.CONFLICT);
         settings.save(update);
+    }
+
+    @PutMapping(path="/notifications",consumes=MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void saveNotifications(@RequestBody NotificationControl.Update update) throws IOException {
+        if(notificationControl==null) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        notificationControl.save(update);
     }
 }

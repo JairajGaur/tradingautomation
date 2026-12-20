@@ -47,6 +47,7 @@ public class AlertEngine {
     private final com.trading.service.MarketHoursGuard marketHoursGuard;
     private final org.springframework.context.ApplicationEventPublisher events;
     private final List<Alert> alerts;
+    private final com.trading.option.execution.NotificationControl notificationControl;
 
     /** Last posted state per "alertId|ticker" for dedupe. */
     private final Map<String, String> lastState = new ConcurrentHashMap<>();
@@ -61,7 +62,8 @@ public class AlertEngine {
                        com.trading.service.DesktopNotifier desktop,
                        com.trading.service.MarketHoursGuard marketHoursGuard,
                        org.springframework.context.ApplicationEventPublisher events,
-                       List<Alert> alerts) {
+                       List<Alert> alerts,
+                       java.util.Optional<com.trading.option.execution.NotificationControl> notificationControl) {
         this.props = props;
         this.universeLoader = universeLoader;
         this.barData = barData;
@@ -70,6 +72,12 @@ public class AlertEngine {
         this.marketHoursGuard = marketHoursGuard;
         this.events = events;
         this.alerts = alerts;
+        this.notificationControl = notificationControl.orElse(null);
+    }
+
+    /** Returns the active NotificationControl, or null if journal is not configured. */
+    private com.trading.option.execution.NotificationControl notifControl() {
+        return notificationControl;
     }
 
     /** Fires every minute; runs each alert only when ITS OWN interval has elapsed. */
@@ -79,6 +87,13 @@ public class AlertEngine {
             AppProperties.Alerts cfg = props.alerts();
             if (cfg == null || !cfg.enabled()) return;
             if (!telegram.isConfigured()) return;   // no bot token — nowhere to post
+
+            // Runtime kill-switch from the journal UI.
+            var nc = notifControl();
+            if (nc != null && !nc.isAlertsEnabled()) {
+                log.debug("[AlertEngine] Alerts disabled via journal UI — skipping scan");
+                return;
+            }
 
             // Only alert within the configured market-hours window (weekdays), reusing the
             // same guard as the trading loop — one source of truth for "market hours".
@@ -132,6 +147,12 @@ public class AlertEngine {
 
         for (Alert a : due) {
             try {
+                // Per-alert runtime kill-switch from journal UI.
+                var nc = notifControl();
+                if (nc != null && !nc.isAlertEnabled(a.id())) {
+                    log.debug("[AlertEngine] alert '{}' disabled via journal UI — skipping", a.id());
+                    continue;
+                }
                 List<AlertHit> hits = a.evaluate(universe);
                 // Each alert delivers to its OWN channel (no common channel). Resolve once per
                 // alert; when blank, this alert has no destination so we skip its delivery.
@@ -148,6 +169,13 @@ public class AlertEngine {
                     String prev = lastState.get(key);
                     if (hit.state().equals(prev)) continue;   // unchanged → skip (dedupe)
                     if (!hasChannel) continue;   // nowhere to send (already warned above)
+                    // Runtime Telegram kill-switch from journal UI.
+                    var ncSend = notifControl();
+                    if (ncSend != null && !ncSend.isTelegramEnabled()) {
+                        log.debug("[AlertEngine] Telegram disabled via journal UI — suppressing delivery for {}", hit.ticker());
+                        lastState.put(key, hit.state()); // still dedupe so it doesn't re-fire when re-enabled
+                        continue;
+                    }
                     // hit.message() is the fully-formatted uniform single line
                     // (AlertMessageFormat) — send it as-is to the alert's own channel.
                     if (!telegram.send(channel, hit.message())) continue;
@@ -186,6 +214,9 @@ public class AlertEngine {
 
         // One coalesced desktop banner for the whole tick (1 line if a single alert, else a
         // "N alerts — ..." summary). Fail-safe; no-op when desktop notifications are disabled.
-        desktop.notifyBatch(desktopBurst);
+        var ncDesk = notifControl();
+        if (ncDesk == null || ncDesk.isDesktopEnabled()) {
+            desktop.notifyBatch(desktopBurst);
+        }
     }
 }

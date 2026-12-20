@@ -30,3 +30,12 @@ footer{position:sticky;bottom:0;background:white;border-top:1px solid #dbe6e7}ou
 .protection button{padding:8px 10px;font-size:14px}
 .protection .step-grid span{color:#116960;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.protection .step-grid{grid-template-columns:1fr 1fr 74px;gap:6px}.protection .step-grid>:nth-child(3){display:none}.protection button{padding:8px 4px}}
+
+/* ── Notifications panel ─────────────────────────────────────────────────── */
+#notifications-panel{margin-top:0}
+#notif-scope{font-weight:700;background:#fdf0e8;color:#7a4318;padding:4px 10px;border-radius:6px}
+#notif-settings fieldset{display:flex;flex-wrap:wrap;gap:12px;padding:14px 0 20px}
+#notif-settings label{display:flex;align-items:center;gap:9px;cursor:pointer;padding:10px 14px;border:1px solid #cfdfe3;border-radius:8px;color:#123247;font-size:14px;width:auto;min-width:160px}
+#notif-settings label:has(:checked){background:#e6f5f1;border-color:#75b7a8}
+#notif-settings input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:#116960;flex-shrink:0}
+#notif-status{font-weight:600;color:#a73521}

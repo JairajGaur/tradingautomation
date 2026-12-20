@@ -11,6 +11,25 @@
 <form autocomplete="off" id="settings">
 <footer><button type="submit">Save changes</button><button type="button" id="reset" class="secondary">Restore startup values</button><output role="status"></output></footer>
 </form></details>
+<details id="notifications-panel"><summary><strong>Notifications &amp; alerts</strong><span id="notif-scope"></span></summary>
+<p>Changes take effect immediately without restart. Telegram and desktop delivery are suppressed while disabled. Alert evaluation still runs in the background.</p>
+<form autocomplete="off" id="notif-settings">
+<fieldset>
+<legend>Delivery channels</legend>
+<label><input type="checkbox" name="telegram-enabled"> Telegram</label>
+<label><input type="checkbox" name="desktop-enabled"> macOS desktop banners</label>
+</fieldset>
+<fieldset>
+<legend>Alert types</legend>
+<label><input type="checkbox" name="alerts-enabled"> All alerts master switch</label>
+<label><input type="checkbox" name="orb-up-enabled"> ORB Up</label>
+<label><input type="checkbox" name="orb-down-enabled"> ORB Down</label>
+<label><input type="checkbox" name="st-adx-enabled"> ST + ADX</label>
+<label><input type="checkbox" name="swift-scan-enabled"> Swift Trend</label>
+<label><input type="checkbox" name="option-vol-st-enabled"> Option Vol ST</label>
+</fieldset>
+<footer><button type="submit">Save notification settings</button><output role="status" id="notif-status"></output></footer>
+</form></details>
 <script nonce="{{nonce}}">
 'use strict';
 const state={{data}};
@@ -170,4 +189,49 @@ async function save(reset){
 }
 form.onsubmit=e=>{e.preventDefault();save(false)};
 document.querySelector('#reset').onclick=()=>save(true);
+
+// ── Notifications panel ──────────────────────────────────────────────────────
+const notifState={{notifData}};
+const notifForm=document.querySelector('#notif-settings');
+const notifStatus=document.querySelector('#notif-status');
+const notifScope=document.querySelector('#notif-scope');
+
+if(notifState){
+ // Populate checkboxes from server state
+ const vals=notifState.values||{};
+ for(const [key,val] of Object.entries(vals)){
+  const cb=notifForm.querySelector('[name="'+key+'"]');
+  if(cb) cb.checked=val!==false;
+ }
+ // Show summary of disabled items
+ function updateNotifScope(){
+  const disabled=Array.from(notifForm.querySelectorAll('input[type=checkbox]'))
+   .filter(cb=>!cb.checked).map(cb=>cb.closest('label').textContent.trim());
+  notifScope.textContent=disabled.length?'· '+disabled.length+' disabled':'· All enabled';
+ }
+ updateNotifScope();
+ notifForm.addEventListener('change',updateNotifScope);
+
+ notifForm.onsubmit=async e=>{
+  e.preventDefault();
+  const changes={};
+  for(const cb of notifForm.querySelectorAll('input[type=checkbox]'))
+   changes[cb.name]=cb.checked;
+  const buttons=notifForm.querySelectorAll('button');
+  buttons.forEach(b=>b.disabled=true);
+  notifStatus.textContent='Saving…';
+  try{
+   const response=await fetch(location.pathname+'/notifications',{
+    method:'PUT',
+    headers:{'Content-Type':'application/json','X-Journal-Edit':'1'},
+    body:JSON.stringify({revision:notifState.revision,changes})
+   });
+   if(response.status===204){notifStatus.textContent='Saved.';location.reload();return}
+   notifStatus.textContent=response.status===409?'Settings changed elsewhere. Refresh first.':'Save failed. Refresh and retry.';
+  }catch{notifStatus.textContent='Connection lost. Refresh to verify.'}
+  finally{buttons.forEach(b=>b.disabled=false)}
+ };
+} else {
+ document.querySelector('#notifications-panel').style.display='none';
+}
 </script>

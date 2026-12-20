@@ -41,16 +41,22 @@ final class JournalPage {
                 .replace("Saved session snapshot.","");
     }
 
-    static String decorate(String html,String mode,JournalSettings.View view,String nonce) throws IOException {
+    static String decorate(String html,String mode,JournalSettings.View view,NotificationControl.View notifView,String nonce) throws IOException {
         String nav="<nav><strong>Options desk</strong><a href='?report=live'>Live report</a>"
                 +(mode.equals("LIVE")?"":"<a href='?report=active'>"+escape(mode)+" report</a>")
                 +"<button type='button' id='refresh'>Refresh</button></nav>";
         String editor="";
         if(view!=null) {
-            String data=new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(view)
+            var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+            String data=mapper.writeValueAsString(view)
                     .replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026");
+            String notifData=notifView!=null
+                    ? mapper.writeValueAsString(notifView)
+                            .replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026")
+                    : "null";
             editor=resource("editor.html").replace("{{mode}}",escape(mode))
-                    .replace("{{nonce}}",nonce).replace("{{data}}",data);
+                    .replace("{{nonce}}",nonce).replace("{{data}}",data)
+                    .replace("{{notifData}}",notifData);
         } else nav=nav.replace("<button type='button' id='refresh'>Refresh</button>","");
         return html.replace("</style>",resource("journal.css")+"</style>").replace("<main>","<main>"+nav)
                 .replace("</header>","</header>"+editor);
