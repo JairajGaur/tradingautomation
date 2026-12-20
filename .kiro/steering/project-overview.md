@@ -1,137 +1,177 @@
-# Trading Automation — Project Context
+# Trading Automation — project overview
 
-Steering for the `tradingautomation` workspace. Auto-loaded each session so the project is
-understood without re-explaining. (The root `STEERING.md` is the ORIGINAL blueprint and is now
-partly stale — prefer this file.)
+Read this first for work in `tradingautomation`. It supersedes the original root `STEERING.md`.
+Reviewed through `6f14611`. Settings below describe the checked-in `src/main/resources/application.yml`.
+Check environment overrides and journal settings before inferring what a running instance does.
 
-## What it is
-A Spring Boot service that connects to the **Webull OpenAPI v3** to run automated trading
-strategies and emit market **alerts** (Telegram). Equities/ETFs, intraday.
+**Options execution uses Supertrend 7/3 for entry and 7/2 for stop-loss (SL).**
+The first number is the ATR period and the second is the multiplier. Both paper and
+broker execution use these settings independently of the shared alert configuration.
 
-## Stack & build
-- **Java 17**, **Spring Boot 3.3.4**, **Gradle** (Groovy DSL). Core package `com.trading`.
-- Broker access is a **direct v3 HTTP client** (OkHttp + Jackson) in `com.trading.webull` —
-  the old Webull Java SDK was removed (it targeted the dead v1 API). Do NOT reintroduce the SDK.
-- **Config is split into broker-neutral vs broker-specific** (see "Configuration" below) so adding
-  a new broker never touches `app.*` domain config.
-- Build: `./gradlew compileJava` · Test: `./gradlew test` (JUnit 5) · Run: `./gradlew bootRun`.
-- **Always run the build + tests after changes** (`./gradlew compileJava test`) and prefer a
-  real `bootRun` to confirm Spring wiring for DI-affecting changes.
-- The whole app runs in **America/New_York (ET)**; the JVM default TZ is set to ET at startup.
+## Which code runs?
 
-## Running locally
-Credentials come from env vars — nothing is hardcoded:
-- `WEBULL_APP_KEY`, `WEBULL_APP_SECRET` (required; app fails fast without them).
-- Optional Telegram: `TELEGRAM_BOT_TOKEN`, plus per-channel chat ids (see Alerts below).
-- With dummy creds the context still boots; market-data calls return 401 (expected offline).
+Java 17, Spring Boot 3.3.4, Gradle, package `com.trading` under `src/main/java`.
+Session times use America/New_York (ET). The application has independent trading and alert paths.
 
-## Configuration (IMPORTANT — split by concern)
-Two `@ConfigurationProperties` records, so a new broker only adds broker config:
-- **`AppProperties`** (prefix **`app`**, `com.trading.config`) — broker-NEUTRAL domain config.
-  Groups: `app.engine.*` (the trading engine knobs: mode, warmup, sizing, universe, sessions,
-  concurrency — this was the old `webull.trading`), `app.strategies`, `app.exit`, `app.risk`,
-  `app.market-hours`, `app.supertrend`, `app.adx`, `app.entry-guard`, `app.notifications`,
-  `app.alerts`, `app.diagnostics`. **All domain code injects `AppProperties`** and reads
-  `.engine()`, `.alerts()`, `.supertrend()`, etc.
-- **`BrokerProperties`** (prefix **`broker.webull`**, `com.trading.config`) — broker-SPECIFIC:
-  `broker.webull.api.*` (keys/host/token/account) and `broker.webull.endpoints.*` (v3 paths).
-  `broker.provider` selects the adapter (default `webull` via `matchIfMissing=true`). **Only the
-  `com.trading.webull` adapter reads broker config**, via `WebullApiProperties`.
-- A new broker = add `broker.<name>.*` + its adapter; `app.*` and all domain code stay unchanged.
+| Path | Checked-in behavior | Start tracing at |
+| --- | --- | --- |
+| Equity strategies | `app.engine.mode=LIVE`, scheduled trading **off** | `service/TradingOrchestrator` |
+| Market alerts | Master on, ORB up/down and option-vol-st on, ST+ADX and Swift off | `alert/AlertEngine` |
+| Options simulation | Webull paper worker starts when `app.option-execution.enabled=false` (default) | `option/execution/PaperMonitor` |
+| Broker options | Disabled by default, route defaults to `PREVIEW` when enabled | `option/execution/OptionExecutionController` |
+| Local journal | Webull UI at `/options/journal`, access requires authentication | `option/execution/OptionJournalController` |
 
-## Paper vs Live — IMPORTANT
-Paper/live is the single property **`app.engine.mode`** (`PAPER` → sandbox host,
-`LIVE` → production host). It is NOT a Spring profile (the root STEERING.md is wrong on this).
-Broker host resolution lives in `WebullApiProperties.resolvedApiHost()`, which reads the
-`broker.webull.api.endpoint` override else `AppProperties.isLiveMode()` — i.e. mode stays in the
-app/domain config, the broker side just reads it. `app.engine.trading-enabled` is a separate
-master switch for the automated loop. The committed `application.yml` currently has
-`mode: LIVE` — be careful with order-placing code.
+**The equity trading switch only controls the equity loop.** Manual endpoints, options workers,
+alerts and broker reads have separate controls. Starting Spring can start workers and contact
+Webull. Use focused offline tests for routine verification.
 
-## Package map (`src/main/java/com/trading`)
-- `alert/` — pluggable market-alert framework (see below).
-- `indicator/` — Supertrend, EMA, ADX calculators + their services; the Swift Trend detector/scanner.
-- `service/` — market-data layer (`MarketDataService`, `BarDataManager`), `BarResampler`,
-  `TimeframeSupport`, `MarketHoursGuard`, Telegram senders, orchestrator.
-- `webull/` — the v3 HTTP client / broker adapter (`WebullV3Client`), request signing.
-- `broker/` — `BrokerClient` abstraction (so the app is broker-neutral).
-- `config/` — `WebullProperties` (`@ConfigurationProperties(prefix="webull")`), `UniverseLoader`.
-- `api/` — REST controllers (inspection + backtests): EMA, ADX, Supertrend, History,
-  Swift-scan backtest, etc.
-- `strategy/`, `state/`, `model/` — strategy logic, in-memory position state, the `Candle` record.
-- `experimental/` — SANDBOX for strategy experiments (see "Experimental sandbox").
+## Configuration and broker access
 
-## Market-data layer (how bars flow)
-- `MarketDataService.fetchHistoricalBars/Batch(...)` talks to the broker and returns oldest-first
-  `Candle`s. Broker caps a request at **1650 bars** (`TimeframeSupport.BROKER_MAX_BARS`); exceeding
-  it is an HTTP 417. The API only returns "most recent N" — there is **no date-range/pagination**,
-  so deep history on fine timeframes isn't possible in one request.
-- `BarDataManager` is the single cached, rate-limited, batch-prefetching owner of bars
-  (key `ticker|timeframe`, invalidated per bar boundary). All consumers read through it.
-- **Synthetic timeframes M2/M3** (any non-native `M<n>`): the broker only serves
-  M1/M5/M15/M30/M60/M120/M240. M2/M3 are built by **resampling native M1** (`BarResampler`,
-  hour-aligned OHLCV buckets). `MarketDataService` and `BarDataManager` do this transparently;
-  `BarDataManager` fetches the underlying M1 once (shared) and caches the resampled series.
-  Usable look-back for Mn ≈ 1650/n M1 bars (~2 days for M2/M3).
-- `TimeframeSupport.minutesOf/isNativeMinute/isSynthetic` is the single source of truth for
-  minute-timeframe classification — reuse it, don't re-add per-switch timeframe tables.
+- `config/AppProperties` binds shared `app.*` settings. For `app.option-execution.*` also
+  inspect `OptionSessionPolicy`, `OptionEngine.Rules`, `OptionLimits` and `OptionExecution.Settings`.
+- `broker.provider=webull`. `config/BrokerProperties` binds `broker.webull.*`.
+  `broker/BrokerClient` abstracts market and broker calls. `webull/WebullV3Client` uses
+  signed Webull OpenAPI v3 requests over OkHttp. `WebullApiProperties.resolvedApiHost()`
+  honors a configured endpoint override, otherwise PAPER selects sandbox and LIVE production.
+  These are engine modes, independent of Spring profiles and the Java options simulator.
+- `CredentialsValidator` requires `WEBULL_APP_KEY` and `WEBULL_APP_SECRET`. Keep credentials,
+  tokens, journal contents and broker responses out of documentation and commits.
 
-## Indicators
-- **Supertrend** (`SupertrendCalculator`/`SupertrendService`): Wilder ATR, sticky bands;
-  shared params `app.supertrend.length`/`factor` (default 7/3) used app-wide.
-- **Swift Trend** (`SwiftTrendDetector` + `SwiftTrendScanner`, single source of truth): a
-  Supertrend flip backed by ATR-normalised momentum. Gates (all ATR units): travel-since-flip,
-  separation-from-line (a FLOOR, not required to widen), ST-line slope over a lookback,
-  strong-candle count, whipsaw guard, climax-bar cap. One-alert-per-leg latch + cooldown + RTH gate.
-  Note: `flip-within-bars` was REMOVED (the flip may be any age).
-- When debugging "why did/didn't it fire", use the swift-scan backtest with `?debug=true` for a
-  per-bar trace with the exact reject reason — don't guess from the thresholds.
+## Market data and indicators
 
-## Alerts (`com.trading.alert`)
-- `AlertEngine` (`@Scheduled` every minute, market-hours gated) discovers **every** `@Component`
-  implementing `Alert` via `List<Alert>` injection — no central registry. Each alert runs on its
-  own `scanIntervalMinutes()` cadence. The engine dedupes by `alertId|ticker` state string.
-- **Delivery: per-alert channels, NO common channel.** The engine sends each hit to
-  `alert.channelId()` via `TelegramChannelSender`. Each alert has its own configurable Telegram
-  chat id (same or different per alert). A blank channel → that alert is skipped.
-- Alerts: `OrbUpAlert`/`OrbDownAlert` (Opening-Range Breakout; optional EMA-slope and
-  Supertrend-slope confluence gates), `StAdxAlert` (Supertrend + ADX), and `SwiftTrendAlert`
-  (self-delivers to its own channel, returns empty hits so the engine dispatches nothing for it).
-- All thresholds/knobs live under `app.alerts.*` in `application.yml`.
+- `MarketDataService` supplies oldest-first `model/Candle` series. `BarDataManager` caches
+  and batch-prefetches stock bars by ticker and timeframe. `OptionBarDataManager` handles
+  OCC contracts separately. Check `BarQuality` for freshness, gaps and completed bars.
+- `TimeframeSupport` defines the 1,650-bar request limit and native minute intervals
+  M1/M5/M15/M30/M60/M120/M240. `BarResampler` builds synthetic intervals such as M2/M3
+  from M1. Budget roughly 1,650/n buckets per M1 request for an Mn series.
+- `indicator/SupertrendCalculator` uses Wilder ATR and sticky bands. The shared
+  `SupertrendService` uses **7/2**. Options execution has independent constants below.
+  Reuse existing EMA, ADX and Supertrend calculators and preserve BigDecimal price math.
+- `GET /api/pivots/{ticker}` uses `StockPivotService` and `DailyPivotCalculator`.
+  P, R1/R2 and S1/S2 derive from the preceding complete regular session's high, low
+  and close. Check availability and source session before using the levels.
 
-## Experimental sandbox (`com.trading.experimental`)
-Rule the user set: **experiment WITHOUT touching working code.** Reuse production classes; when a
-change is needed, SUBCLASS and override only the new logic; promote to the real package once a
-config is backtested and proven.
-- Config is a separate `experimental.*` `@ConfigurationProperties` loaded from
-  `application-experimental.yml` via a local `@PropertySource` (NOT a Spring profile — a profile
-  would override the shared `app.*` config globally and prevent running prod + experimental
-  side-by-side). It reuses shared properties and only overrides the knobs under test; each knob
-  DEFAULTS to the current production value.
-- `ExperimentalSwiftTrendScanner` subclasses `SwiftTrendScanner`, overriding `length()`,
-  `factor()`, `config()`.
-- `GET /api/experimental/swift/backtest/{ticker}?date=&timeframe=&sessions=&count=` runs the SAME
-  candle series through BOTH the production and experimental scanners and returns a side-by-side
-  comparison. The production side here equals `/api/swift-scan/backtest/{ticker}` output.
-- Gotcha when "experimental vs production don't match": the configs usually differ on a knob the
-  experimental yaml didn't override (so it falls back to the experimental DEFAULT). Compare the
-  returned `config` blocks field by field before assuming a bug.
+## Options execution and simulation
 
-## Conventions / expectations
-- Prices use `BigDecimal` (never double) in indicator math.
-- Match existing style; reuse existing calculators/services rather than duplicating logic.
-- Keep changes config-driven and default to current behavior unless a change is explicitly a bug fix.
-- Confirm before destructive git ops; prefer feature branches over committing to `main`.
-- When documentation (javadoc/yaml comments) contradicts code, treat the CODE as truth and fix the docs.
+Start in `option/execution/`. Both paths use `OptionEngine` for strategy and portfolio
+policy. The option-vol-st alert has a separate signal pipeline. Changing its filters
+does not change execution entries.
 
-## Option expiry discovery (2026-10-18)
+- `OptionMarketData` supplies inputs. `OptionSignals` checks stock direction against
+  EMA600, including break confirmation after a side change. Option entries use consecutive
+  M1 data, activity and relative volume, **7/3 Supertrend** UP on two bars with a rising
+  line, a close above the flip high, EMA9 above rising EMA20 and two closes above EMA20.
+- **Initial and trailing SL** use the **7/2** line from `OptionSignals.stopLine()`,
+  which requires positive volume and direction UP. `OptionPlan.protectiveStop` applies
+  the configured buffer (default 5% below the line) and rounds down to cents.
+  `OptionEngine.nextStop` never lowers the existing stop. See
+  `OptionPortfolioTest.breakoutKeepsThreeAndStopsUseTwoWithoutLoosening`.
+- `SetupEvaluator` classifies completed bars in Java in priority order **wick, reversal,
+  fresh, continuation**. The enabled setup list applies after classification. No Python
+  subprocess is required. See `OPTION-SETUPS-PLAYBOOK.md` for examples and inspect
+  `OptionEngine.eligibleFlip` for re-entry restrictions after stops.
+- Defaults cover SPY, QQQ, IWM, SPCX, TSLA and NVDA. Before rollover, prefer a listed
+  same-day expiry. Only configured next-day symbols can use tomorrow as fallback.
+  With guardrails, rollover selects the next listed expiry. Regular full-day defaults
+  are 09:30 entry start, 14:30 roll, 15:45 entry cutoff and 15:50 exit.
+- `PaperMain` uses `PaperOptionBroker` for simulated fills. **Paper guardrails default
+  off**. This mode skips the intraday expiry roll and entry distance check, and uses
+  the research cutoff one minute before close for both entry cutoff and flattening.
+  Compare effective settings before comparing paper results with broker execution.
+- `OptionPlan` builds orders. `OptionLifecycle` reconciles fills, protective orders,
+  cancellations and exits. `OptionLedger` persists session state and `OptionReport`
+  publishes results. Preserve journal state across restarts and reconcile with broker
+  state before retrying uncertain orders.
+- Enabling broker execution replaces the simulator. `/api/options/execution` exposes
+  session, preview, bracket, tighten, cancel-entry and halt operations. `OptionMonitor`
+  additionally requires automation enabled and runs serially every 10 seconds.
+  `PREVIEW` skips automated trading. SANDBOX and LIVE require matching engine mode,
+  host, resolved account and an absolute journal path. Review `OptionExecution.arm()`
+  and `WebullOptionOrders` before changing routing. LIVE entry requires equity trading
+  off, live confirmation, automation, liquidation, trailing and stop replacement.
+  `OPTIONS_LIVE_TRIAL` feeds multiple switches. A sandbox verification flag alone
+  provides no evidence that a sandbox test ran.
 
-`app.options.dte` was removed. Live and replay share `OptionContractService.resolveExpiry`, selecting
-nearest actual broker-listed expiry on/after their reference ET session date. Broker-neutral
-`fetchOptionExpirations` is implemented in Webull using contract metadata, exact-date probes and
-pagination; `broker.webull.endpoints.option-contracts` defaults to the official contract-list path.
-Replay runs only the last completed RTH session (preceding session intraday), never arbitrary dates.
-Daily per-stock/session metadata cache; failed lookups throttle for a minute and fail explicitly.
-General listings omit some expired metadata: exact `end_date` queries recovered actual last-session
-contracts. Missing bars must not trigger expiry rollover. Existing strike spacing and all signal
-filters/cooldown remain. See reports/OPTION-VOL-ST-REPORT-GUIDE.md for verified behavior and tests.
+### Journal and runtime controls
+
+The journal requires loopback access and HTTP Basic authentication with user `journal`
+and an option execution control token of at least 32 characters. Edits require matching
+origin and `X-Journal-Edit: 1`. `JournalSettings` persists `strategy-overrides.json` and
+uses `PAPER_ENTRIES_PAUSED` and `LIVE_ENTRIES_PAUSED` markers. Pausing new entries
+leaves position management separate. `NotificationControl` persists
+`notification-overrides.json`. Check the active journal directory when settings survive
+a restart. Paper Telegram delivery also verifies the configured channel against
+`channel.sha256` and retains unsent messages in the journal outbox.
+
+## Alerts and review
+
+`AlertEngine` discovers Spring `Alert` components and ticks every minute. It checks the
+master switch, Telegram configuration, journal controls, market hours and alert cadence.
+Normal delivery deduplicates by alert ID, ticker and state, uses each alert's channel,
+and publishes an asynchronous review event after successful delivery. Swift sends its
+own messages. Inspect that path separately when debugging delivery.
+
+### Option Supertrend alert and replay
+
+- `option/OptionContractService.resolveExpiry` selects the nearest actual listed expiry
+  on or after the reference ET session using broker metadata, exact-date probes and
+  pagination. Lookups are cached per stock/session. Missing bars must never cause a
+  rollover. `option-tickers.txt` contains underlyings. Execution has its own symbol list.
+- `OptionVolumeStAlert` defaults to completed M1 option Supertrend UP with one rising
+  step and two closes above EMA20. Stock confirmation requires directional EMA9/20
+  on M1 and M30, Supertrend on M5 and M15, and M15 Heikin Ashi. The pivot filter
+  requires 0.5 M5 ATR of room. Volume and large-candle gates are off. Swift's flip
+  counter and the ST+ADX filter do not run here.
+- `OptionSignalGrouping` groups by underlying and side. `OptionContractRanking` selects
+  one nearby qualifying contract by candle volume, then distance, strike and OCC symbol.
+  `OptionEmaLatch` allows one delivery per continuous lowest-timeframe stock EMA direction.
+  CALL requires fast above slow, PUT below. The relationship must break and return to
+  rearm the same side. Missing data, contract changes and other filter failures do not reset it.
+- `OptionsController` under `/api/options` exposes load, contracts, expiry, history,
+  Supertrend, EMA, `vol-st/backtest` and `vol-st/replay`. Replay selects the latest
+  available 09:30 opening bar across histories, excluding today before 16:00 ET.
+  It uses one session date and opening prices for strike generation, then completed
+  data as of each signal for confirmation and ranking. Replay describes alerts, not fills.
+
+### Other alerts and LLM
+
+- ORB up/down use opening-range breaks with optional EMA and Supertrend slope gates.
+  ST+ADX combines M5/M15 agreement with primary M5 ADX and an optional M1 EMA600 gate.
+  Shared ADX settings are period 14, threshold 25, rising lookback 3.
+- `SwiftTrendDetector` checks travel, separation, slope, strong candles, repeated flips
+  and oversized bars. Current M2 settings reject at least two flips in five bars.
+  `SwiftTrendScanner` adds regular-hours gating, one alert per leg and a 15-minute
+  per-symbol/direction cooldown. Use `GET /api/swift-scan/backtest/{ticker}?debug=true`
+  for rejection reasons and `GET /api/orb-scan/backtest/{ticker}` for ORB.
+- `app.llm` and `app.alert-review` are enabled in YAML. Local Ollama uses qwen3:8b for
+  general analysis and qwen3:14b for review. Trace `AlertLlmReviewListener`,
+  `AlertReviewContextBuilder`, `PivotAlertNarrator` and `AlertReviewLog`. Structured
+  logging remains active with per-review JSON files disabled (`log-json=false`).
+
+## Equity strategies and experiments
+
+- ST_CROSS is selected inside the disabled equity loop. M1 Supertrend UP, EMA20 above
+  EMA50, price above the EMA stack and a strong green candle are among its checks.
+  A fresh cross is optional and currently off. The EMA600 band is 1.0. The universal
+  entry guard is disabled. Follow `StCrossStrategyService`, `OrderService` and
+  `EntryGuard` for actual guard behavior and `StCrossExitManager` for exits.
+- Keep experiments in `experimental/`. Reuse production classes and override just
+  the logic under test. `application-experimental.yml` uses a separate property source
+  under `experimental.*`. Compare both returned configurations and candle series via
+  `GET /api/experimental/swift/backtest/{ticker}` before promoting changes.
+
+## Development and operations
+
+- Follow `AGENTS.md`. Compile with `./gradlew compileJava` and run focused tests such as
+  `./gradlew test --tests '*SetupEvaluatorTest'`. Other useful tests include
+  `OptionWiringTest`, `OptionLifecycleTest`, `JavaPaperTest`, `OptionJournalTest`,
+  `OptionEmaLatchTest`, `OptionVolumeStReplayTest` and `DailyPivotCalculatorTest`.
+- See `USER-MANUAL.md` for startup and logs, `scripts/README.md` for local app,
+  Ollama and deployment commands, and `bruno/` for API requests. `VERSION` tracks
+  distribution version 1.0.0 separately from Gradle's 0.0.1-SNAPSHOT.
+- `scripts/deploy/` manages macOS scheduling, clean builds and packaged server restarts
+  with `caffeinate`. The default deployment branch is `master`. Linux units live in
+  `deploy/systemd/`. `readonly-mcp/` and `breakout-monitor/` are separate Python tools.
+- Keep report artifacts and report-only tooling in `/Users/jairaj/TradingVault/Reports/`.
+  Preserve the ignored `reports` symlink. Verify historical notes against current code.
