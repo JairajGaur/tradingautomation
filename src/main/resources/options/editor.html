@@ -210,13 +210,36 @@ if(notifState){
   notifScope.textContent=disabled.length?'· '+disabled.length+' disabled':'· All enabled';
  }
  updateNotifScope();
+
+ // Master switch: when alerts-enabled is unchecked, disable and uncheck all individual alerts
+ const masterCb=notifForm.querySelector('[name="alerts-enabled"]');
+ const individualAlerts=['orb-up-enabled','orb-down-enabled','st-adx-enabled','swift-scan-enabled','option-vol-st-enabled'];
+ function applyMasterSwitch(){
+  const on=masterCb.checked;
+  for(const name of individualAlerts){
+   const cb=notifForm.querySelector('[name="'+name+'"]');
+   if(!cb) continue;
+   cb.disabled=!on;
+   if(!on) cb.checked=false;
+   cb.closest('label').style.opacity=on?'':'0.45';
+   cb.closest('label').style.cursor=on?'':'not-allowed';
+  }
+  updateNotifScope();
+ }
+ masterCb.addEventListener('change',applyMasterSwitch);
+ applyMasterSwitch(); // apply on load
+
  notifForm.addEventListener('change',updateNotifScope);
 
  notifForm.onsubmit=async e=>{
   e.preventDefault();
   const changes={};
-  for(const cb of notifForm.querySelectorAll('input[type=checkbox]'))
-   changes[cb.name]=cb.checked;
+  // When master switch is off, force all individual alerts to false regardless of disabled state
+  const masterOn=notifForm.querySelector('[name="alerts-enabled"]').checked;
+  for(const cb of notifForm.querySelectorAll('input[type=checkbox]')){
+   if(!masterOn && individualAlerts.includes(cb.name)) changes[cb.name]=false;
+   else changes[cb.name]=cb.checked;
+  }
   const buttons=notifForm.querySelectorAll('button');
   buttons.forEach(b=>b.disabled=true);
   notifStatus.textContent='Saving…';
