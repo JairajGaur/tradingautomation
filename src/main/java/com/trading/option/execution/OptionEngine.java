@@ -320,6 +320,8 @@ abstract class OptionEngine {
                 var expiry=selectedExpiry(etf,day);
                 if(expiry==null || expired(expiry)) continue;
                 var stock=completed(bars(etf),last,600);
+                var limits=rules.limits();
+                BigDecimal stockAdx=null;
                 var spot=stock.get(stock.size()-1).close();
                 int normal=spot.compareTo(EmaCalculator.calculate(stock.stream().map(Candle::close).toList(),600));
                 var rejection=rules.limits().setups.contains("wick") ? OptionSignals.rejection(stock) : null;
@@ -362,8 +364,17 @@ abstract class OptionEngine {
                             state.gaps++;
                             continue;
                         }
-                        if (eligibleFlip(state,signal) && OptionPlan.validPremium(signal.premium(),unrestricted(),rules.limits()))
-                            signals.add(signal);
+                        if (!eligibleFlip(state,signal) || !OptionPlan.validPremium(signal.premium(),unrestricted(),limits)) continue;
+                        if (limits.requireNewFlipAfterLoss && !EntryGuardrails.canReenter(state.trades,signal)) continue;
+                        if (wick==null && limits.minStockAdx>0) {
+                            if (stockAdx==null) stockAdx=EntryGuardrails.stockAdx(stock,last);
+                            if (stockAdx==null) {
+                                state.gaps++;
+                                break;
+                            }
+                            if (stockAdx.compareTo(BigDecimal.valueOf(limits.minStockAdx))<0) break;
+                        }
+                        signals.add(signal);
                     }
                 }
             } catch(RuntimeException unavailable) { state.gaps++; }

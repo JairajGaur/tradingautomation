@@ -2,7 +2,7 @@
 
 A production-grade Spring Boot trading bot for US equities that connects to the **Webull OpenAPI**, manages risk automatically, and runs multiple concurrent strategies across a configurable ticker watchlist.
 
-Defaults to **paper/sandbox mode** — no real money moves until you explicitly activate live trading.
+Check [current routing and worker defaults](.kiro/steering/project-overview.md) before startup. The default Webull host is production.
 
 ---
 
@@ -127,25 +127,13 @@ The `endpoint` field is optional. Leave it blank and the bot picks the correct h
 
 Set it explicitly to override for a custom proxy or non-US region (e.g. `api.sg.webull.com`).
 
-### Paper vs live: the single `mode` switch
+### Broker routing
 
-`webull.trading.mode` is the **only** setting that controls paper vs live. It selects
-both the endpoint and where real orders go:
-
-| `mode` | Endpoint | Orders |
-|---|---|---|
-| `PAPER` (default) | `api.sandbox.webull.com` | Sent to the Webull **sandbox** — visible on the sandbox terminal, **no real money** |
-| `LIVE` | `api.webull.com` | Sent to **production** — **real orders, real money** |
-
-Flip the value in `application.yml`, or override at launch without editing the file:
-```bash
-./gradlew bootRun --args='--webull.trading.mode=LIVE'
-```
-
-In both modes the bot fetches **real account balances** from the resolved endpoint, so
-the buying-power guard and drawdown protection use actual account data.
-
----
+`app.engine.mode` selects the Webull host unless the endpoint is overridden.
+The checked-in mode is LIVE and the equity trading loop is disabled.
+Options execution uses separate controls under `app.option-execution`.
+The configuration example above uses legacy keys. Use `src/main/resources/application.yml`
+for the current configuration.
 
 ## 4. Build the Project
 
@@ -168,56 +156,16 @@ Test reports: `build/reports/tests/test/index.html`
 
 ## 5. Run in Paper Mode
 
-Paper mode is the default (`webull.trading.mode: PAPER`). All API calls go to
-`api.sandbox.webull.com` and orders are sent to the Webull **sandbox** — they appear on
-the sandbox terminal with **no real money**.
-
-```bash
-./gradlew bootRun
-```
-
-Or run the JAR directly:
-```bash
-java -jar build/libs/tradingautomation-0.0.1-SNAPSHOT.jar
-```
-
-**What happens on startup:**
-1. Account snapshot is fetched and start-of-day equity is seeded for drawdown tracking.
-2. Historical 1-minute bars (700 per ticker) are fetched for every ticker in `tickers.txt`.
-3. Both EMA strategies are warmed up from the historical bars.
-4. A scheduler fires at the top of every minute and:
-   - Checks market hours — skips if outside session.
-   - Checks the daily drawdown halt flag — skips if halted.
-   - Fetches the latest 1-minute bar for each ticker and dispatches it to all enabled strategies.
-5. A daily reset fires at 04:00 ET to re-enable trading for the new session.
-
----
+The Java options simulator starts with Webull when `app.option-execution.enabled=false`.
+It can read production market data. A Webull sandbox connection instead requires
+`app.engine.mode=PAPER` and a matching endpoint. Check all independent workers before startup.
 
 ## 6. Run in Live Trading Mode
 
-> ⚠️ **Warning:** Live mode places **real orders** against your Webull account with real money.
-
-Set the single switch `webull.trading.mode` to `LIVE`. Either edit `application.yml`:
-```yaml
-webull:
-  trading:
-    mode: LIVE
-```
-
-Or override at launch without editing the file:
-```bash
-./gradlew bootRun --args='--webull.trading.mode=LIVE'
-```
-
-Or with the JAR:
-```bash
-java -jar build/libs/tradingautomation-0.0.1-SNAPSHOT.jar --webull.trading.mode=LIVE
-```
-
-That's the only setting — no separate profile or submit flag. In LIVE mode all API
-calls go to `api.webull.com` and orders are submitted to production.
-
----
+Review the [execution controls](.kiro/steering/project-overview.md) and [user manual](USER-MANUAL.md)
+before starting the packaged `build/libs/tradingautomation-1.0.2.jar`. Broker orders require
+matching routing, account and authorization. Starting the application can start workers.
+For a build only, use `./gradlew bootJar`.
 
 ## 7. Ticker Watchlist
 
@@ -935,8 +883,7 @@ The orchestrator will automatically warm it up and dispatch candles to it — no
 | Full build + tests | `./gradlew clean build` |
 | Build, skip tests | `./gradlew clean build -x test` |
 | Run tests only | `./gradlew test` |
-| Run (paper mode) | `./gradlew bootRun` |
-| Run (live mode) | `./gradlew bootRun --args='--webull.trading.mode=LIVE'` |
+| Package application | `./gradlew bootJar` |
 | List available tasks | `./gradlew tasks` |
 
 ---

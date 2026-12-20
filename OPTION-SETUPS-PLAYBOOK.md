@@ -1,6 +1,6 @@
 # Option Setups Playbook
 
-Three setups the engine trades: **Fresh Breakout**, **Reversal**, and **Continuation**.
+The three setups covered by the ADX filter are **Fresh Breakout**, **Reversal**, and **Continuation**.
 All three are long single-leg options (CALL for bullish, PUT for bearish), one contract per trade.
 
 The setup label is classified by `src/main/java/com/trading/option/execution/SetupEvaluator.java` and carried in the
@@ -28,15 +28,27 @@ These gates apply before any setup-specific logic runs.
 
 ---
 
+## Automatic entry filters in 1.0.2
+
+After classification, Fresh Breakout, Reversal and Continuation require stock ADX(14)
+of at least 20 on the last completed M5 bar. The engine groups the stock's M1 history
+into complete five-minute bars. A missing latest bucket or unavailable ADX blocks
+the signal. Set `OPTIONS_MIN_STOCK_ADX=0` to disable this gate.
+
+After a losing option stop or stock stop, Fresh and Continuation need an option 7/3
+flip starting strictly after the recorded exit, even at another strike on the same
+underlying and side. Set `OPTIONS_REQUIRE_NEW_FLIP_AFTER_LOSS=false` to disable
+this extra check. Reversal retains the contract-specific re-entry rules. Both settings
+can be overridden in the journal. Neither gate changes exits, manual orders or Wick.
+
 ## 1. Fresh Breakout
 
 **What it means:** The ST flip happened very recently and the EMA crossover is tight around it —
 the option is breaking out of a new trend leg almost immediately after the flip.
 
 ### Classification criteria (`SetupEvaluator.java`)
-- `age` (seconds since ST flip) is in **(0, 900]** — flip happened within the last 15 minutes.
-- `cross_offset` (seconds between EMA crossover and ST flip) is in **[−300, 300]** — crossover and flip are close together.
-- The two bars before the signal close **below** EMA20 (`close2 ≤ ema2`) — this was a pullback before the break.
+- The flip occurred more than zero and at most 180 seconds before the signal.
+- The crossover and flip are at most 180 seconds apart. Reversal takes priority if both match.
 
 ### Entry
 - **Limit price:** First cent above EMA20 (if `ema20-entry` is on), capped at the signal close.
@@ -63,9 +75,9 @@ was already sent — the engine treats them as the same leg.
 change that was building over a longer period (up to 15 minutes before the signal).
 
 ### Classification criteria (`SetupEvaluator.java`)
-- `age` (seconds since ST flip) is in **(0, 900]**.
-- `cross_offset` is in **(300, ∞)** OR `close2 > ema2` — the crossover is not tightly bound to the flip, or the option was already above EMA20 before the signal (momentum was building).
-- Does **not** meet the Fresh criteria.
+- The flip occurred more than zero and at most 900 seconds before the signal.
+- The crossover and flip are at most 300 seconds apart.
+- The close two bars before the signal was at or below its EMA20.
 
 ### Entry
 - Same limit-price logic as Fresh (EMA20 + 1 cent, capped at close).
@@ -136,13 +148,13 @@ logic as the other three. It is included in `setups` by default.
 
 ## Entry Distance Guards
 
-Before entering, the engine checks the gap between the limit price and the stop:
+For automated broker entries, enable `auto-distance` to check the gap between limit and stop. It defaults off.
 
 | Condition | Action |
 |---|---|
 | Gap > `skip-gap-pct` (default 25%) | Skip the signal entirely |
-| Gap > `wait-gap-pct` (default 20%) | Wait for a pullback; re-evaluate next minute |
-| Limit is above the current option bar ask | Wait for a lower entry premium |
+| Gap > `max-entry-gap-pct` (default 20%) | Wait for a pullback; re-evaluate next minute |
+| Previously waiting signal | Require a lower premium and a qualifying green M1 candle |
 
 ---
 

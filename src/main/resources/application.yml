@@ -87,6 +87,8 @@ app:
     setups: "${OPTIONS_SETUPS:fresh,reversal,continuation,wick}"
     entry-start: "${OPTIONS_ENTRY_START:09:30}"
     paper-guardrails: "${OPTIONS_PAPER_GUARDRAILS:false}"
+    min-stock-adx: "${OPTIONS_MIN_STOCK_ADX:20}"  # completed M5 ADX(14), zero disables
+    require-new-flip-after-loss: "${OPTIONS_REQUIRE_NEW_FLIP_AFTER_LOSS:true}"
     auto-distance: "${OPTIONS_AUTO_DISTANCE:false}"
     fresh-stock-stop: "${OPTIONS_FRESH_STOCK_STOP:true}"
     daily-trade-limit: "${OPTIONS_DAILY_TRADE_LIMIT:0}"

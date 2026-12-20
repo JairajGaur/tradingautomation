@@ -121,6 +121,9 @@ const groups=[
  ['stop-buffer-pct','Supertrend buffer (%)'],['protection-steps'],
  ['fresh-stock-stop','Fresh breakout stock stop'],['auto-distance','Apply gap limits to auto entries'],
  ['max-entry-gap-pct','Wait above gap (%)'],['skip-gap-pct','Skip above gap (%)']],
+ ['Automatic entry filters',
+ ['min-stock-adx','Minimum stock M5 ADX (14)','Fresh, Reversal and Continuation. Range 0–100. 0 disables.'],
+ ['require-new-flip-after-loss','Require new flip after losing stop','Applies to Fresh and Continuation across strikes on the same underlying and side.']],
  ['Data & volume',
  ['max-quote-age-ms','Quote age limit (ms)'],['min-active-bars','Active bars out of 15'],['min-volume-15m','15-bar volume'],
  ['min-volume-1m','Latest minute volume'],['min-relative-volume','Relative volume (×)']]];
@@ -146,7 +149,7 @@ for(const [title,...fields] of groups){
    block.addEventListener('change',explain);block.append(note);explain();box.append(block);continue;
   }
   const row=document.createElement('label');row.textContent=label;
-  const value=state.values[key],flag=['paper-guardrails','fresh-stock-stop','auto-distance'].includes(key);
+  const value=state.values[key],flag=['paper-guardrails','fresh-stock-stop','auto-distance','require-new-flip-after-loss'].includes(key);
   const field=document.createElement(flag?'select':'input');field.name=key;
   if(flag){field.add(new Option('On','true'));field.add(new Option('Off','false'))}
   else if(['entry-start','roll-time','entry-end','exit-time'].includes(key))field.type='time';

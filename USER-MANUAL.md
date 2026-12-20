@@ -5,7 +5,7 @@
 ### Minimum command (fat jar)
 
 ```sh
-WEBULL_APP_KEY=<key> WEBULL_APP_SECRET=<secret> java -jar build/libs/tradingautomation-0.0.1-SNAPSHOT.jar
+WEBULL_APP_KEY=<key> WEBULL_APP_SECRET=<secret> java -jar build/libs/tradingautomation-1.0.2.jar
 ```
 
 `WEBULL_APP_KEY` and `WEBULL_APP_SECRET` are the only required credentials — the app fails fast without them. All other env vars are optional and have empty defaults.
@@ -30,7 +30,7 @@ To write logs to a file, pass the path at startup:
 
 ```sh
 WEBULL_APP_KEY=<key> WEBULL_APP_SECRET=<secret> \
-  java -jar build/libs/tradingautomation-0.0.1-SNAPSHOT.jar \
+  java -jar build/libs/tradingautomation-1.0.2.jar \
   --logging.file.name=/var/log/tradingautomation/app.log
 ```
 

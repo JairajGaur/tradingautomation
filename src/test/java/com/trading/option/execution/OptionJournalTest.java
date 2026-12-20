@@ -124,9 +124,9 @@ class OptionJournalTest {
         var html=read();
         int start=html.indexOf("const state=")+"const state=".length();
         var data=json.readTree(html.substring(start,html.indexOf(";",start)));
-        assertEquals(33,data.path("values").size());
+        assertEquals(JournalSettings.KEYS.size(),data.path("values").size());
         var body=json.writeValueAsString(new JournalSettings.Update(data.path("revision").asText(),
-                Map.of("symbols","AMD,SPY","max-positions","2"),false));
+                Map.of("symbols","AMD,SPY","max-positions","2","min-stock-adx","25","require-new-flip-after-loss","false"),false));
         for(int expected:List.of(204,409))
             mvc.perform(put(url+"/settings").contentType("application/json").content(body).header("Host","localhost")
                 .header("Authorization",auth).header("Origin","http://localhost").header("X-Journal-Edit","1"))
@@ -135,8 +135,13 @@ class OptionJournalTest {
         assertEquals("AMD,SPY",policy.policy().get("symbols"));
         var store=new JournalSettings(env,folder,engine,policy);
         assertEquals("AMD,SPY",store.view().values().get("symbols"));
+        assertEquals(25,engine.rules.limits().minStockAdx);
+        assertFalse(engine.rules.limits().requireNewFlipAfterLoss);
+        assertEquals("25",policy.policy().get("minStockAdx"));
         store.save(new JournalSettings.Update(store.view().revision(),Map.of(),true));
         assertEquals(3,engine.rules.limits().positions);
+        assertEquals(20,engine.rules.limits().minStockAdx);
+        assertTrue(engine.rules.limits().requireNewFlipAfterLoss);
         verifyNoInteractions(engine);
     }
     @Test void emptySelectionPersistsAndResumesOnlySelectedSetups() throws Exception {

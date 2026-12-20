@@ -11,6 +11,8 @@ final class OptionLimits {
     final List<String> symbols,nextDay,setups;
     final LocalTime start;
     final boolean paperGuardrails,autoDistance,freshStockStop;
+    final int minStockAdx;
+    final boolean requireNewFlipAfterLoss;
     final int dailyTrades,lossStreak;
     final BigDecimal dailyLoss;
     final int depth,positions,holdMinutes,quoteAge,active,minVolume,lastVolume,paperExitMinutes,orderSeconds;
@@ -25,6 +27,8 @@ final class OptionLimits {
         setups=config.list("setups","fresh,reversal,continuation,wick",true);
         start=LocalTime.parse(config.get("entry-start","09:30"));
         paperGuardrails=config.flag("paper-guardrails","false");
+        minStockAdx=config.number("min-stock-adx",20,0,100);
+        requireNewFlipAfterLoss=config.flag("require-new-flip-after-loss","true");
         autoDistance=config.flag("auto-distance","false");
         freshStockStop=config.flag("fresh-stock-stop","true");
         dailyTrades=config.number("daily-trade-limit",0,0,Integer.MAX_VALUE);

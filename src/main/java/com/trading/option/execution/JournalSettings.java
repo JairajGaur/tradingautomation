@@ -16,6 +16,7 @@ final class JournalSettings {
         "daily-trade-limit","daily-loss-limit","max-consecutive-losses",
         "entry-start","roll-time","entry-end","exit-time","max-hold-minutes","entry-timeout-seconds","research-exit-minutes",
         "min-premium","max-premium","target-pct","stop-buffer-pct","protection-steps","fresh-stock-stop",
+        "min-stock-adx","require-new-flip-after-loss",
         "auto-distance","max-entry-gap-pct","skip-gap-pct","max-quote-age-ms",
         "min-active-bars","min-volume-15m","min-volume-1m","min-relative-volume");
     record Update(String revision,Map<String,String> changes,boolean reset) {}

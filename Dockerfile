@@ -23,7 +23,7 @@ RUN chmod +x ./gradlew
 # Copy the build scripts next. NOTE: the host gradle.properties is gitignored and
 # points at Homebrew JDK paths that don't exist in this image, so .dockerignore
 # excludes it — Gradle then uses this image's bundled JDK 17 for the toolchain.
-COPY settings.gradle* build.gradle ./
+COPY settings.gradle* build.gradle VERSION ./
 
 # Warm the dependency cache. This layer is reused as long as the build scripts
 # are unchanged, so day-to-day source edits don't re-download dependencies.

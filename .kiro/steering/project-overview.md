@@ -1,7 +1,7 @@
 # Trading Automation — project overview
 
 Read this first for work in `tradingautomation`. It supersedes the original root `STEERING.md`.
-Reviewed through `6f14611`. Settings below describe the checked-in `src/main/resources/application.yml`.
+Updated for 1.0.2. Settings below describe the checked-in `src/main/resources/application.yml`.
 Check environment overrides and journal settings before inferring what a running instance does.
 
 **Options execution uses Supertrend 7/3 for entry and 7/2 for stop-loss (SL).**
@@ -62,6 +62,14 @@ does not change execution entries.
   EMA600, including break confirmation after a side change. Option entries use consecutive
   M1 data, activity and relative volume, **7/3 Supertrend** UP on two bars with a rising
   line, a close above the flip high, EMA9 above rising EMA20 and two closes above EMA20.
+- `EntryGuardrails` filters automatic Fresh, Reversal and Continuation candidates before
+  notifications and orders. It uses the latest completed stock M5 ADX(14) from complete
+  five-minute buckets of extended-hours M1 history. `min-stock-adx` defaults to 20
+  (0 disables). Missing current data or insufficient warmup blocks these candidates.
+  `require-new-flip-after-loss` defaults on. Fresh and Continuation need a new option
+  7/3 flip after a losing stop on the same underlying and side, even across strikes.
+  Reversal retains the existing contract-specific rules. Wick, manual entries and
+  open-position management are unchanged. Both controls are in the journal.
 - **Initial and trailing SL** use the **7/2** line from `OptionSignals.stopLine()`,
   which requires positive volume and direction UP. `OptionPlan.protectiveStop` applies
   the configured buffer (default 5% below the line) and rounds down to cents.
@@ -167,11 +175,8 @@ own messages. Inspect that path separately when debugging delivery.
   `./gradlew test --tests '*SetupEvaluatorTest'`. Other useful tests include
   `OptionWiringTest`, `OptionLifecycleTest`, `JavaPaperTest`, `OptionJournalTest`,
   `OptionEmaLatchTest`, `OptionVolumeStReplayTest` and `DailyPivotCalculatorTest`.
-- See `USER-MANUAL.md` for startup and logs, `scripts/README.md` for local app,
-  Ollama and deployment commands, and `bruno/` for API requests. `VERSION` tracks
-  distribution version 1.0.0 separately from Gradle's 0.0.1-SNAPSHOT.
-- `scripts/deploy/` manages macOS scheduling, clean builds and packaged server restarts
-  with `caffeinate`. The default deployment branch is `master`. Linux units live in
-  `deploy/systemd/`. `readonly-mcp/` and `breakout-monitor/` are separate Python tools.
+- See `USER-MANUAL.md` for startup and logs and `bruno/` for API requests. Gradle
+  reads `VERSION` for the application version and JAR filename. Use `./gradlew bootJar`
+  to package the application without starting workers.
 - Keep report artifacts and report-only tooling in `/Users/jairaj/TradingVault/Reports/`.
   Preserve the ignored `reports` symlink. Verify historical notes against current code.

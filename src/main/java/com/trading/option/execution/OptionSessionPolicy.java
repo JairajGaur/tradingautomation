@@ -42,6 +42,8 @@ final class OptionSessionPolicy {
         result.put("maxDrawdown",research?"OFF":rules.maxDrawdown().toPlainString());
         result.put("maxPositions",research?"OFF":String.valueOf(limits.positions));
         result.put("maxHoldMinutes",research?"OFF":String.valueOf(limits.holdMinutes));
+        result.put("minStockAdx",String.valueOf(limits.minStockAdx));
+        result.put("requireNewFlipAfterLoss",String.valueOf(limits.requireNewFlipAfterLoss));
         result.put("autoDistance",String.valueOf(!research && limits.autoDistance));
         String cutoff="CLOSE_MINUS_"+limits.paperExitMinutes+"M";
         result.put("end",research?cutoff:rules.end().toString());
