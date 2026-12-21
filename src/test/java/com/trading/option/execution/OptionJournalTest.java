@@ -44,6 +44,34 @@ class OptionJournalTest {
         mvc=MockMvcBuilders.standaloneSetup(new OptionJournalController(env,Optional.of(controller),Optional.empty(),policy)).build();
     }
 
+    private NotificationControl.View notifications() throws Exception {
+        String html=read(), marker="const notifState=";
+        int at=html.indexOf(marker)+marker.length();
+        return json.readValue(html.substring(at,html.indexOf(';',at)),NotificationControl.View.class);
+    }
+
+    @Test void notificationEditsAreImmediateRevisionCheckedAndSeparateFromTrading() throws Exception {
+        Files.createDirectories(folder);
+        var pause=Files.createFile(folder.resolve("LIVE_ENTRIES_PAUSED"));
+        var before=notifications();
+        assertFalse(before.values().get("alerts-enabled"));
+        var request=new NotificationControl.Update(before.revision(),Map.of(
+                "alerts-enabled",true,"orb-down-enabled",true,"option-vol-st-enabled",true));
+        for(int expected:List.of(204,409))
+            mvc.perform(put(url+"/notifications").contentType("application/json")
+                    .content(json.writeValueAsBytes(request)).header("Host","localhost")
+                    .header("Authorization",auth).header("Origin","http://localhost").header("X-Journal-Edit","1"))
+                    .andExpect(status().is(expected));
+        var after=notifications();
+        assertNotEquals(before.revision(),after.revision());
+        request.changes().forEach((key,value)->assertEquals(value,after.values().get(key)));
+        assertFalse(after.values().get("orb-up-enabled"));
+        assertTrue(Files.exists(pause));
+        assertFalse(Files.exists(folder.resolve("strategy-overrides.json")));
+        assertFalse(Files.exists(folder.resolve("session.json")));
+        verifyNoInteractions(engine);
+    }
+
     @Test void switchPersistsAndRequiresExplicitResume() throws Exception {
         var html=read();
         assertTrue(html.contains("live-switch"));
@@ -141,6 +169,9 @@ class OptionJournalTest {
         store.save(new JournalSettings.Update(store.view().revision(),Map.of("setups","orb",
                 "st-frames","1,5,15","min-reward-risk","1.75","external-closures","true",
                 "initial-balance","500","daily-max-drawdown","30"),false));
+        assertFalse(engine.rules.limits().rangeGate);
+        assertEquals("false",policy.policy().get("rangeGate"));
+        store.save(new JournalSettings.Update(store.view().revision(),Map.of("range-gate","true"),false));
         assertTrue(engine.rules.limits().rangeGate);
         assertEquals("1.75",policy.policy().get("minRewardRisk"));
         assertEquals("true",policy.policy().get("externalClosures"));

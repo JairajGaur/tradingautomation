@@ -253,7 +253,7 @@ abstract class OptionEngine {
         var limits=rules.limits();
         int direction=c.type()==com.trading.option.OptionContract.Type.CALL ? 1 : -1;
         boolean orb=key.startsWith(symbol+"-orb-");
-        var opening=limits.rangeGate?StockContext.opening(stock,limits):null;
+        var opening=(limits.rangeGate || orb)?StockContext.opening(stock,limits):null;
         if(opening!=null && opening.side()!=direction) throw new IllegalArgumentException("Opening range");
         if(orb && (opening==null || opening.key()==null || !key.equals(symbol+"-orb-"+opening.key())
                 || state!=null && state.trades.stream().anyMatch(t->t.signal().contains("-orb-"+opening.leg()+"-"))))
@@ -354,6 +354,7 @@ abstract class OptionEngine {
 
     private List<OptionSignals.Signal> scan(Instant last, OptionLedger.State state) {
         var signals=new ArrayList<OptionSignals.Signal>();
+        int before=state.gaps, shortHistory=0, missingMinute=0;
         var day=LocalDate.now(clock);
         for (String etf:rules.limits().symbols) {
             try {
@@ -361,14 +362,17 @@ abstract class OptionEngine {
                 if(expiry==null || expired(expiry)) continue;
                 var stock=completed(bars(etf),last,600);
                 var limits=rules.limits();
-                var opening=limits.rangeGate?StockContext.opening(stock,limits):null;
-                if(opening!=null && opening.side()==0) continue;
+                boolean play5=limits.setups.contains("orb");
+                var opening=(limits.rangeGate || play5)?StockContext.opening(stock,limits):null;
+                if(limits.rangeGate && opening.side()==0) continue;
                 BigDecimal stockAdx=null;
                 var spot=stock.get(stock.size()-1).close();
                 int normal=spot.compareTo(EmaCalculator.calculate(stock.stream().map(Candle::close).toList(),600));
                 var rejection=rules.limits().setups.contains("wick") ? OptionSignals.rejection(stock) : null;
                 for(int direction:new int[]{-1,1}) {
-                    if(opening!=null && opening.side()!=direction) continue;
+                    if(limits.rangeGate && opening.side()!=direction) continue;
+                    String orbKey=play5?opening.keyFor(direction):null;
+                    if(play5 && limits.setups.size()==1 && orbKey==null) continue;
                     if(direction!=normal && !(direction<0 && rejection!=null)) continue;
                     var type=direction>0 ? com.trading.option.OptionContract.Type.CALL : com.trading.option.OptionContract.Type.PUT;
                     var wick=direction<0 ? rejection : null;
@@ -384,12 +388,17 @@ abstract class OptionEngine {
                     }
                     var nearby=com.trading.option.OptionContract.nearby(symbols(etf,expiry),etf,expiry,type,spot,rules.limits().depth);
                     if (nearby.isEmpty()) state.gaps++;
+                    if(market!=null) market.prefetch(nearby.stream()
+                            .map(com.trading.option.OptionContract::occSymbol)
+                            .filter(symbol->!cache.containsKey(symbol)).toList());
                     for (var contract : nearby) {
                         String symbol=contract.occSymbol();
                         List<Candle> raw;
                         try { raw=bars(symbol); }
                         catch(RuntimeException unavailable) { state.gaps++; continue; }
                         if (raw.size()<61 || raw.stream().noneMatch(c->last.equals(c.timestamp()))) {
+                            if(raw.size()<61) shortHistory++;
+                            else missingMinute++;
                             state.gaps++;
                             continue;
                         }
@@ -397,7 +406,7 @@ abstract class OptionEngine {
                         try {
                             var bars=completed(raw,last,61);
                             signal=OptionSignals.evaluate(symbol,bars,wick,ema20Entry,limits,
-                                    opening==null?null:opening.key(),
+                                    orbKey,
                                     limits.levels && context(stock).rejected(direction,last.getEpochSecond()));
                             if(signal==null || !includeSetup(signal)) continue;
                             if(limits.levels) signal=reentry(state,signal,context(stock),direction);
@@ -425,6 +434,9 @@ abstract class OptionEngine {
                 }
             } catch(RuntimeException unavailable) { state.gaps++; }
         }
+        if(market!=null) System.getLogger(OptionEngine.class.getName()).log(System.Logger.Level.INFO,
+                "Options scan finished bar={0} scan={1} gaps={2} shortOptionHistory={3} missingOptionMinute={4}",
+                last,state.checks,state.gaps-before,shortHistory,missingMinute);
         signals.sort(Comparator.comparingLong(OptionSignals.Signal::volume).reversed()
                 .thenComparing(OptionSignals.Signal::symbol));
         return signals;
@@ -569,9 +581,14 @@ abstract class OptionEngine {
         if(failure!=null) throw failure;
         if(s.entriesHalted() || !entries || !liquidation || !trail || stopped() || !window()
                 || now.getSecond()<5 || s.scanned>=last.getEpochSecond()) return;
+        long previous=s.scanned;
         s.scanned=last.getEpochSecond();
         s.checks++;
         book.save();
+        var log=System.getLogger(OptionEngine.class.getName());
+        if(market!=null && previous>0 && s.scanned-previous>60)
+            log.log(System.Logger.Level.WARNING,"Options scan interval {0} to {1}, {2} minutes without a scan",
+                    Instant.ofEpochSecond(previous),last,(s.scanned-previous)/60-1);
         var candidates=scan(last,s);
         for(var candidate:candidates) {
             if(s.alerted.contains(candidate.key())) continue;

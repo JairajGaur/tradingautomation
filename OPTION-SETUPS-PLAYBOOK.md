@@ -84,9 +84,9 @@ Within the next three M1 bars a close must break below the M5 low. No intervenin
 
 ### 5. Opening range breakout · optional
 
-Enabling Play 5 also activates the global range restriction. The restriction can run independently with Play 5 disabled. It covers all plays and application preview and manual entry requests. Existing positions continue to be managed.
+Play 5 checks its own opening range. Only **Restrict all plays to outside the range** extends this requirement to other plays, previews and manual entries. That switch also works with Play 5 disabled. Existing positions continue to be managed.
 
-1. Build ORH and ORL from the underlying's 09:30–09:34 M1 candles by default. Missing or zero-volume session minutes invalidate the range check. Require a strict close above ORH for CALLs or below ORL for PUTs. Inside or on either boundary blocks entries.
+1. Build ORH and ORL from the underlying's 09:30–09:34 M1 candles by default. Missing or zero-volume session minutes invalidate the range check. Require a strict close above ORH for CALLs or below ORL for PUTs. Inside or on either boundary blocks Play 5 and any entries covered by the global switch.
 2. Confirmation defaults to M1. The range is configurable from 1–60 minutes and confirmation from 1–30 minutes. Confirmation must divide the range. Option checks remain M1.
 3. The first outside close establishes a leg. A later directional candle may retest the boundary and close back outside. Alternatively, the very next directional candle can close beyond the first breakout candle's high or low. With 5/1 settings the earliest outside close is 09:36 and the earliest Play 5 confirmation is 09:37.
 4. A close inside re-arms the leg. A completed ORB trade consumes that leg across strikes. Other plays still need their own confirmation when outside the range.

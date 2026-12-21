@@ -25,6 +25,25 @@ class JavaPaperTest {
     private final OptionBarDataManager bars=mock(OptionBarDataManager.class);
     private final OptionMarketData data=new OptionMarketData(stocks,bars,contracts,client);
 
+    @Test void selectedStrikesShareOneBatchAndAnOmittedStrikeFallsBackIndividually() {
+        var props=mock(com.trading.config.AppProperties.class,RETURNS_DEEP_STUBS);
+        var cache=new OptionBarDataManager(stocks,props);
+        var adapter=new OptionMarketData(stocks,cache,contracts,client);
+        var a="SPCX261221P00152500";
+        var b="SPCX261221P00150000";
+        var price=BigDecimal.ONE;
+        var series=List.of(new com.trading.model.Candle(a,clock.instant(),price,price,price,price,12));
+        when(stocks.fetchOptionBarsBatch(List.of(a,b),1200,"M1")).thenReturn(Map.of(a,series));
+        when(stocks.fetchOptionBars(b,1200,"M1")).thenReturn(List.of());
+        adapter.prefetch(List.of(a,b));
+        assertEquals(series,adapter.bars(a));
+        assertTrue(adapter.bars(b).isEmpty());
+        verify(stocks).fetchOptionBarsBatch(List.of(a,b),1200,"M1");
+        verify(stocks).fetchOptionBars(b,1200,"M1");
+        verifyNoMoreInteractions(stocks);
+        verifyNoInteractions(client);
+    }
+
     @Test void sharedAdapterUsesExistingStockOptionAndChainServices() {
         data.bars("NVDA");
         data.stockQuarterHours("NVDA");

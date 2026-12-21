@@ -94,7 +94,7 @@ final class ReplayTrace {
                     points.get(n).direction(),points.get(n).supertrend(),bars.get(flip).timestamp().atZone(zone).toLocalTime(),
                     bars.get(flip).high(),fast,ema[n-1],ema[n],bars.get(n-1).close(),bars.get(cross).timestamp().atZone(zone).toLocalDateTime(),
                     SetupEvaluator.classify(false,bars,ema,flip,cross),stop==null?null:OptionPlan.protectiveStop(stop,cfg),
-                    firstGate(bars,cfg,engine.ema20Entry),OptionSignals.evaluate(symbol,bars,null,engine.ema20Entry,cfg,opening.key(),false));
+                    firstGate(bars,cfg,engine.ema20Entry),OptionSignals.evaluate(symbol,bars,null,engine.ema20Entry,cfg,opening.keyFor(1),false));
         }
     }
 }

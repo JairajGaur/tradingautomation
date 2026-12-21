@@ -150,8 +150,8 @@ const plays=[
  closes:[48,51,55,53,56,58,54,57,58,54,52,41],level:63,
  events:[[0,'Stock context','Earlier M5 candles approach resistance.'],[9,'Rejection','The M5 candle closes below resistance with a long upper wick.'],[10,'Wait','Switch to completed M1 candles. The low still holds.'],[11,'Breakdown','A stock close below the rejection low permits a PUT check.']]},
  {name:'Opening range breakout',short:'ORB',key:'orb',desc:'A confirmed stock break outside the opening range can lead to a continuation or a retest.',
- steps:['Build the first 5 minutes of the stock session. Inside or on the boundaries, all entries are blocked.','Wait for a completed close above ORH for a CALL or below ORL for a PUT.','Confirm a directional retest or an immediate follow-through close past the first breakout candle’s extreme.'],
- note:'Optional. Enabling Play 5 activates the range gate for all plays. Confirmation defaults to M1.',
+ steps:['Build the first 5 minutes of the stock session. Play 5 waits for a close outside the range.','Wait for a completed close above ORH for a CALL or below ORL for a PUT.','Confirm a directional retest or an immediate follow-through close past the first breakout candle’s extreme.'],
+ note:'Optional. Only the separate global switch restricts other plays. Confirmation defaults to M1.',
  closes:[43,49,41,47,45,48,52,60,57,60,59,68],level:56,
  events:[[0,'Range forming','Wait for the opening minutes to complete.'],[4,'Range set','Mark the opening high and low.'],[7,'First break','The stock closes above the opening high.'],[8,'Wait','The next close does not clear the breakout high.'],[11,'Retest','Price tests the opening high and closes above it. Evaluate the CALL.']]}
 ];

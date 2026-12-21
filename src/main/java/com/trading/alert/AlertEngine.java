@@ -1,6 +1,8 @@
 package com.trading.alert;
 
 import com.trading.config.UniverseLoader;
+import com.trading.option.execution.NotificationControl;
+import com.trading.service.DesktopNotifier;
 import com.trading.config.AppProperties;
 import com.trading.service.BarDataManager;
 import com.trading.service.MarketDataService;
@@ -15,6 +17,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Runs all enabled {@link Alert}s on a schedule over the ticker universe and posts each hit
@@ -43,11 +48,11 @@ public class AlertEngine {
     private final UniverseLoader universeLoader;
     private final BarDataManager barData;
     private final TelegramChannelSender telegram;
-    private final com.trading.service.DesktopNotifier desktop;
+    private final DesktopNotifier desktop;
     private final com.trading.service.MarketHoursGuard marketHoursGuard;
     private final org.springframework.context.ApplicationEventPublisher events;
     private final List<Alert> alerts;
-    private final com.trading.option.execution.NotificationControl notificationControl;
+    private final NotificationControl notificationControl;
 
     /** Last posted state per "alertId|ticker" for dedupe. */
     private final Map<String, String> lastState = new ConcurrentHashMap<>();
@@ -59,11 +64,11 @@ public class AlertEngine {
                        UniverseLoader universeLoader,
                        BarDataManager barData,
                        TelegramChannelSender telegram,
-                       com.trading.service.DesktopNotifier desktop,
+                       DesktopNotifier desktop,
                        com.trading.service.MarketHoursGuard marketHoursGuard,
                        org.springframework.context.ApplicationEventPublisher events,
                        List<Alert> alerts,
-                       java.util.Optional<com.trading.option.execution.NotificationControl> notificationControl) {
+                       java.util.Optional<NotificationControl> notificationControl) {
         this.props = props;
         this.universeLoader = universeLoader;
         this.barData = barData;
@@ -75,25 +80,47 @@ public class AlertEngine {
         this.notificationControl = notificationControl.orElse(null);
     }
 
-    /** Returns the active NotificationControl, or null if journal is not configured. */
-    private com.trading.option.execution.NotificationControl notifControl() {
-        return notificationControl;
+    private boolean enabled(Alert alert) {
+        return notificationControl == null ? alert.isEnabled()
+                : notificationControl.allows(alert.id(), alert.isEnabled());
     }
 
-    /** Fires every minute; runs each alert only when ITS OWN interval has elapsed. */
+    private boolean desktopEnabled() {
+        return notificationControl == null ? desktop.isEnabled()
+                : notificationControl.isDesktopEnabled() && desktop.available();
+    }
+
+    private boolean telegramEnabled() {
+        return (notificationControl == null || notificationControl.isTelegramEnabled()) && telegram.isConfigured();
+    }
+
+    // Keep network requests off the shared scheduler used by the expiry monitor.
+    private final AtomicBoolean scanning = new AtomicBoolean();
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
+        var thread = new Thread(task, "market-alerts");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     @Scheduled(cron = "0 * * * * *")
+    public void scheduleTick() {
+        if (!scanning.compareAndSet(false, true)) {
+            log.warn("[AlertEngine] Previous scan still running, skipping overlapping tick");
+            return;
+        }
+        worker.execute(() -> {
+            try { tick(); }
+            finally { scanning.set(false); }
+        });
+    }
+
+    @jakarta.annotation.PreDestroy
+    public void stop() { worker.shutdownNow(); }
+
     public void tick() {
         try {
             AppProperties.Alerts cfg = props.alerts();
-            if (cfg == null || !cfg.enabled()) return;
-            if (!telegram.isConfigured()) return;   // no bot token — nowhere to post
-
-            // Runtime kill-switch from the journal UI.
-            var nc = notifControl();
-            if (nc != null && !nc.isAlertsEnabled()) {
-                log.debug("[AlertEngine] Alerts disabled via journal UI — skipping scan");
-                return;
-            }
+            if (cfg == null || !(notificationControl == null ? cfg.enabled() : notificationControl.isAlertsEnabled())) return;
 
             // Only alert within the configured market-hours window (weekdays), reusing the
             // same guard as the trading loop — one source of truth for "market hours".
@@ -107,7 +134,7 @@ public class AlertEngine {
             long nowMin = System.currentTimeMillis() / 60_000L;
             List<Alert> due = new java.util.ArrayList<>();
             for (Alert a : alerts) {
-                if (!a.isEnabled()) continue;
+                if (!enabled(a)) continue;
                 Long last = lastRunByAlert.get(a.id());
                 int every = Math.max(1, a.scanIntervalMinutes());
                 if (last == null || nowMin - last >= every) {
@@ -143,47 +170,34 @@ public class AlertEngine {
 
         // Collect desktop notifications across ALL alerts in this tick, then flush ONCE so a
         // burst (many alerts in one minute) coalesces into a single banner instead of spam.
-        List<com.trading.service.DesktopNotifier.Fired> desktopBurst = new java.util.ArrayList<>();
+        List<DesktopNotifier.Fired> desktopBurst = new java.util.ArrayList<>();
 
         for (Alert a : due) {
             try {
-                // Per-alert runtime kill-switch from journal UI.
-                var nc = notifControl();
-                if (nc != null && !nc.isAlertEnabled(a.id())) {
-                    log.debug("[AlertEngine] alert '{}' disabled via journal UI — skipping", a.id());
-                    continue;
-                }
+                // A save can occur while data is loading or a different scanner is running.
+                if (!enabled(a)) continue;
+                long started = System.nanoTime();
                 List<AlertHit> hits = a.evaluate(universe);
-                // Each alert delivers to its OWN channel (no common channel). Resolve once per
-                // alert; when blank, this alert has no destination so we skip its delivery.
+                log.info("[AlertEngine] Completed {} hits={} elapsedMs={}", a.id(), hits.size(),
+                        (System.nanoTime() - started) / 1_000_000);
                 String channel = a.channelId();
                 boolean hasChannel = channel != null && !channel.isBlank();
-                if (!hits.isEmpty() && !hasChannel) {
-                    log.warn("[AlertEngine] alert '{}' produced hits but has no telegram channel "
-                            + "configured — skipping delivery", a.id());
-                }
+                if (!hits.isEmpty() && !hasChannel && telegramEnabled())
+                    log.warn("[AlertEngine] No Telegram destination for {}", a.id());
                 Set<String> matchedKeys = new LinkedHashSet<>();
                 for (AlertHit hit : hits) {
                     String key = hit.alertId() + "|" + a.dedupeKey(hit);
                     matchedKeys.add(key);
                     String prev = lastState.get(key);
                     if (hit.state().equals(prev)) continue;   // unchanged → skip (dedupe)
-                    if (!hasChannel) continue;   // nowhere to send (already warned above)
-                    // Runtime Telegram kill-switch from journal UI.
-                    var ncSend = notifControl();
-                    if (ncSend != null && !ncSend.isTelegramEnabled()) {
-                        log.debug("[AlertEngine] Telegram disabled via journal UI — suppressing delivery for {}", hit.ticker());
-                        lastState.put(key, hit.state()); // still dedupe so it doesn't re-fire when re-enabled
-                        continue;
-                    }
-                    // hit.message() is the fully-formatted uniform single line
-                    // (AlertMessageFormat) — send it as-is to the alert's own channel.
-                    if (!telegram.send(channel, hit.message())) continue;
+                    if (!enabled(a)) break;
+                    boolean sent = hasChannel && telegramEnabled() && telegram.send(channel, hit.message());
+                    boolean banner = desktopEnabled() && enabled(a);
+                    if (!sent && !banner) continue;
                     lastState.put(key, hit.state());
                     a.onDeliveryAttempted(hit);
-                    // Uniform, machine-parseable fired-alert line (same shape for every alert).
                     AlertLog.fired(hit.alertId(), hit.ticker(), hit.direction(), hit.price(),
-                            null, hit.state(), "channel=" + channel);
+                            hit.timeframe(), hit.state(), sent ? "telegram" : "desktop");
                     // Fire-and-forget: hand the hit to the parallel LLM review pipeline (async,
                     // off this critical path). A publish failure must never affect delivery.
                     try {
@@ -192,7 +206,7 @@ public class AlertEngine {
                         log.debug("[AlertEngine] alert-review publish failed (ignored): {}", ex.getMessage());
                     }
                     // Buffer for a single coalesced desktop banner at the end of the tick.
-                    desktopBurst.add(new com.trading.service.DesktopNotifier.Fired(
+                    if (banner) desktopBurst.add(new DesktopNotifier.Fired(
                             hit.alertId(), hit.ticker(),
                             hit.direction() == null ? null : hit.direction().name(),
                             hit.timeframe()));
@@ -214,9 +228,10 @@ public class AlertEngine {
 
         // One coalesced desktop banner for the whole tick (1 line if a single alert, else a
         // "N alerts — ..." summary). Fail-safe; no-op when desktop notifications are disabled.
-        var ncDesk = notifControl();
-        if (ncDesk == null || ncDesk.isDesktopEnabled()) {
-            desktop.notifyBatch(desktopBurst);
+        if (!desktopBurst.isEmpty() && desktopEnabled()) {
+            if (notificationControl != null)
+                desktopBurst.removeIf(hit -> !notificationControl.allows(hit.alertType(),true));
+            if (!desktopBurst.isEmpty()) desktop.notifyAlerts(desktopBurst);
         }
     }
 }

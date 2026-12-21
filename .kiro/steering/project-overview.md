@@ -74,7 +74,13 @@ Start in `option/execution/`. Both paths use `OptionEngine` for strategy and por
 policy. The option-vol-st alert has a separate signal pipeline. Changing its filters
 does not change execution entries.
 
-- `OptionMarketData` supplies inputs. `OptionSignals` checks stock direction against
+- `OptionMarketData` warms the existing M1 option cache in batches for the selected
+  strikes. Missing contracts fall back to the same per-symbol reader. The scan log
+  separates short histories and missing contract minutes from intervals without scans.
+  Session checks count attempted scans. The worker never orders on skipped minutes.
+  `scripts/market_awake.py` is an opt-in macOS idle-sleep guard (preview by default).
+  It does not wake a sleeping Mac, change power schedules or start any worker.
+- `OptionSignals` checks stock direction against
   EMA600, including break confirmation after a side change. Option entries use consecutive
   M1 data, activity and relative volume, **7/3 Supertrend** UP on two bars with a rising
   line, a close above the flip high, EMA9 above rising EMA20 and two closes above EMA20.
@@ -134,10 +140,10 @@ In the options journal, open **Play symbols & guardrails**. All new switches def
 off. The active route and account remain controlled outside the editor. A saved
 change applies to the active engine on the next cycle, including open positions.
 
-- Play 5 (`orb`) enables the opening range restriction for **every** entry, including
-  preview and manual bracket requests. The range gate can also run without Play 5.
+- Play 5 (`orb`) uses its own opening range. Only the explicit `range-gate` switch
+  extends the restriction to other setups, previews and manual bracket requests.
   Use the underlying from 09:30 ET, default 5 minutes. Missing opening or intervening
-  minutes block entry. A close must be strictly above ORH for calls or below ORL
+  minutes block range-dependent entries. A close must be strictly above ORH for calls or below ORL
   for puts. The first outside close establishes a leg. Play 5 needs a directional
   retest or a follow-through close beyond the first bar's extreme on the next bar.
   Confirmation defaults to M1 and must divide the range. Existing option M1,
@@ -183,11 +189,18 @@ change applies to the active engine on the next cycle, including open positions.
 
 ## Alerts and review
 
-`AlertEngine` discovers Spring `Alert` components and ticks every minute. It checks the
-master switch, Telegram configuration, journal controls, market hours and alert cadence.
-Normal delivery deduplicates by alert ID, ticker and state, uses each alert's channel,
-and publishes an asynchronous review event after successful delivery. Swift sends its
-own messages. Inspect that path separately when debugging delivery.
+`AlertEngine` schedules a single `market-alerts` worker each minute so scans do not
+block expiry monitoring. Overlapping ticks are skipped. Each completed evaluation
+logs the scanner ID, hit count and elapsed milliseconds before delivery and deduplication.
+The worker checks the active journal before prefetch,
+evaluation and delivery. Market hours and each alert's cadence still apply.
+`NotificationControl` uses startup defaults for a new journal. Legacy files stored
+only unchecked switches, so a saved `{}` means all switches on. New saves write all
+eight booleans atomically. An invalid file pauses market alerts until saved again.
+The master pauses scans without clearing individual choices. ORB Up, ORB Down,
+ST + ADX, Swift Trend and Option Vol ST share delivery and deduplication. Swift
+retains its scanner cooldown and channel fallback. Telegram and macOS banners are
+independent. Execution confirmations and order controls use separate paths.
 
 ### Option Supertrend alert and replay
 

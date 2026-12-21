@@ -29,7 +29,7 @@ final class OptionLimits {
         symbols=config.list("symbols","SPY,QQQ,IWM,SPCX,TSLA,NVDA",false);
         nextDay=config.list("next-day-eligible","SPCX,TSLA,NVDA",true).stream().filter(symbols::contains).toList();
         setups=config.list("setups","fresh,reversal,continuation,wick",true);
-        rangeGate=config.flag("range-gate","false") || setups.contains("orb");
+        rangeGate=config.flag("range-gate","false");
         rangeMinutes=config.number("range-minutes",5,1,60);
         confirmationMinutes=config.number("confirmation-minutes",1,1,30);
         if(rangeMinutes%confirmationMinutes!=0) throw new IllegalArgumentException("Confirmation must divide opening range");

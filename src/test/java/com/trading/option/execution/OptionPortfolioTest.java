@@ -313,6 +313,38 @@ class OptionPortfolioTest {
         }
     }
 
+    @Test void playFiveDoesNotVetoAnInsideRangeCallUnlessGlobalGateIsExplicit() throws Exception {
+        var fixture=engine(0);
+        for(boolean gate:List.of(false,true)) {
+            var dir=Files.createTempDirectory(directory,"range");
+            var worker=new TestPaperEngine(fixture.clock,dir) {
+                @Override boolean listed(String root,LocalDate d) { return true; }
+                @Override List<String> chain(String root,LocalDate d) { return fixture.chain(root,d); }
+                @Override List<Candle> data(String symbol) {
+                    var bars=fixture.data(symbol);
+                    if(symbol.equals("SPY")) {
+                        var b=bars.get(510); // 09:30 ET
+                        bars.set(510,new Candle(symbol,b.timestamp(),b.open(),BigDecimal.valueOf(101),
+                                b.low(),b.close(),b.volume()));
+                    }
+                    return bars;
+                }
+            };
+            worker.rules=OptionEngine.Rules.from(Map.of("symbols","SPY","setups","fresh,reversal,continuation,orb",
+                    "range-gate",Boolean.toString(gate))::get);
+            assertEquals(0,StockContext.opening(worker.data("SPY"),worker.rules.limits()).side());
+            String call="SPY261218C00100000";
+            if(gate) assertThrows(IllegalArgumentException.class,()->worker.preview(call,new BigDecimal("0.41")));
+            else assertNotNull(worker.preview(call,new BigDecimal("0.41")));
+            try(var book=new OptionLedger(dir,day,json)) {
+                book.state.mode="PAPER";
+                worker.cycle(book,new PaperOptionBroker(book.state,worker.rules),true,true,true);
+                assertEquals(!gate,book.state.positions.containsKey("SPY"));
+                if(!gate) assertFalse(book.state.positions.get("SPY").signal.contains("-orb-"));
+            }
+        }
+    }
+
     @Test void guardedFiveHundredDollarOrbRetestFillsAndSettlesExactlyOnce() throws Exception {
         var settings=Map.of("symbols","SPY","setups","orb","paper-guardrails","true","initial-balance","500",
                 "max-positions","1","daily-max-drawdown","30","auto-distance","true");

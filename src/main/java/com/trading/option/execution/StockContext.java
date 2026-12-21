@@ -14,6 +14,7 @@ final class StockContext {
     private static final ZoneId ET=ZoneId.of("America/New_York");
     record Opening(int side, BigDecimal boundary, String leg, String pattern) {
         String key() { return pattern==null?null:leg+"-"+pattern; }
+        String keyFor(int direction) { return side==direction ? key() : null; }
     }
     static final Opening INSIDE=new Opening(0,null,null,null);
 

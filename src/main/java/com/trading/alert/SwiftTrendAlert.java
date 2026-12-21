@@ -6,7 +6,6 @@ import com.trading.indicator.SwiftTrendScanner.Decision;
 import com.trading.model.Candle;
 import com.trading.service.BarDataManager;
 import com.trading.service.MarketDataService;
-import com.trading.service.TelegramChannelSender;
 import com.trading.service.TimeframeSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,12 +18,7 @@ import java.util.List;
  * backed by strong, ATR-normalised momentum</b> (pure Supertrend + momentum, no EMA).
  *
  * <p>All detection + the "fire once per flip" cooldown live in the shared
- * {@link SwiftTrendScanner} — the SINGLE source of truth that the backtest also uses, so
- * what you backtest is exactly what fires live. This class is only the plumbing: it plugs
- * into {@link AlertEngine} for <b>scheduling, market-hours gating, and shared bar
- * prefetch</b>, and does its OWN delivery to a separate Telegram channel (which the
- * engine's shared notifier can't target), returning an EMPTY list so the engine dispatches
- * nothing further.</p>
+ * {@link SwiftTrendScanner}. The shared alert engine handles scheduling and delivery.
  */
 @Component
 public class SwiftTrendAlert implements Alert {
@@ -34,22 +28,11 @@ public class SwiftTrendAlert implements Alert {
     private final AppProperties props;
     private final BarDataManager barData;
     private final SwiftTrendScanner scanner;
-    private final TelegramChannelSender telegram;
-    private final com.trading.service.DesktopNotifier desktop;
-    private final org.springframework.context.ApplicationEventPublisher events;
 
-    public SwiftTrendAlert(AppProperties props,
-                           BarDataManager barData,
-                           SwiftTrendScanner scanner,
-                           TelegramChannelSender telegram,
-                           com.trading.service.DesktopNotifier desktop,
-                           org.springframework.context.ApplicationEventPublisher events) {
+    public SwiftTrendAlert(AppProperties props, BarDataManager barData, SwiftTrendScanner scanner) {
         this.props = props;
         this.barData = barData;
         this.scanner = scanner;
-        this.telegram = telegram;
-        this.desktop = desktop;
-        this.events = events;
     }
 
     @Override
@@ -104,12 +87,6 @@ public class SwiftTrendAlert implements Alert {
         }
     }
 
-    /**
-     * Evaluates the universe via the shared {@link SwiftTrendScanner} (detect + cooldown),
-     * sends firing signals to the dedicated channel, and returns an EMPTY list
-     * (self-delivery). The engine still handles scheduling, market-hours gating, and the
-     * shared bar prefetch for {@link #timeframesNeeded()}.
-     */
     @Override
     public List<AlertHit> evaluate(List<String> universe) {
         AppProperties.Alerts.SwiftScanCfg c = cfg();
@@ -122,21 +99,9 @@ public class SwiftTrendAlert implements Alert {
             return List.of();
         }
 
-        String chatId = resolveChatId(c);
-        if (chatId == null || chatId.isBlank()) {
-            log.warn("[SwiftTrendAlert] no telegram chat id configured (swift-scan.telegram-chat-id "
-                    + "and notifications.telegram-chat-id both blank) — skipping scan");
-            return List.of();
-        }
-        if (!telegram.isConfigured()) {
-            log.warn("[SwiftTrendAlert] telegram bot token not configured — skipping scan");
-            return List.of();
-        }
-
         int warmup = props.engine().warmupBars();
         long now = System.currentTimeMillis();
-        // Collect this tick's fired swift signals for ONE coalesced desktop banner at the end.
-        List<com.trading.service.DesktopNotifier.Fired> desktopBurst = new java.util.ArrayList<>();
+        var hits = new java.util.ArrayList<AlertHit>();
 
         for (String symbol : universe) {
             try {
@@ -163,38 +128,22 @@ public class SwiftTrendAlert implements Alert {
                 if (!d.fire()) continue;
 
                 String text = scanner.formatMessage(c, symbol, d.result());
-                telegram.send(chatId, text);
-                // Uniform, machine-parseable fired-alert line — SAME shape as every other alert.
                 AlertMessageFormat.Dir dir =
                         d.result().direction() == com.trading.indicator.SupertrendCalculator.Direction.UP
                                 ? AlertMessageFormat.Dir.UP : AlertMessageFormat.Dir.DOWN;
                 String state = "flip@" + (d.result().flipTime() == null ? "?" : d.result().flipTime());
-                AlertLog.fired(id(), symbol, dir, d.result().close(), tf, state, d.reason());
-                // Hand this self-delivered hit to the parallel LLM review pipeline (async,
-                // fail-safe). The engine's run() loop only publishes for engine-delivered
-                // alerts, so a self-delivering alert must publish its own event here, else it
-                // is never reviewed. Wrapped so a publish failure can't break the scan.
-                try {
-                    AlertHit hit = new AlertHit(id(), symbol, state, text, dir, d.result().close(), tf);
-                    events.publishEvent(new com.trading.llm.AlertReviewEvent(hit));
-                } catch (Exception ex) {
-                    log.debug("[SwiftTrendAlert] review publish failed (ignored): {}", ex.getMessage());
-                }
-                // Buffer for a single coalesced desktop banner at the end of the scan.
-                desktopBurst.add(new com.trading.service.DesktopNotifier.Fired(id(), symbol, dir.name(), tf));
+                hits.add(new AlertHit(id(), symbol, state, text, dir, d.result().close(), tf));
             } catch (Exception e) {
                 log.warn("[SwiftTrendAlert] {} failed (ignored): {}", symbol, e.getMessage());
             }
         }
-        // One coalesced desktop banner for the whole swift scan (fail-safe; no-op when disabled).
-        desktop.notifyBatch(desktopBurst);
-        // Self-delivered — nothing for the engine to dispatch.
-        return List.of();
+        return hits;
     }
 
-    /** The swift-scan channel id, falling back to the main notifications chat id when blank. */
-    private String resolveChatId(AppProperties.Alerts.SwiftScanCfg c) {
-        if (c.telegramChatId() != null && !c.telegramChatId().isBlank()) {
+    @Override
+    public String channelId() {
+        var c = cfg();
+        if (c != null && c.telegramChatId() != null && !c.telegramChatId().isBlank()) {
             return c.telegramChatId().trim();
         }
         AppProperties.Notifications n = props.notifications();

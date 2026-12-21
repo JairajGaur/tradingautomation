@@ -8,8 +8,7 @@ import java.math.RoundingMode;
 
 /**
  * Single source of truth for the structured "an alert fired" log line, emitted uniformly by
- * EVERY alert path (the {@link AlertEngine} for engine-delivered alerts, and self-delivering
- * alerts like the Swift Trend scanner). One consistent, machine-parseable format makes daily
+ * {@link AlertEngine} for every scheduled alert. One consistent, machine-parseable format makes daily
  * accuracy reports trivial to generate — a report tool greps a single prefix and parses the
  * same {@code key=value} fields regardless of which alert fired.
  *

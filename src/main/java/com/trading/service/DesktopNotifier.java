@@ -38,6 +38,8 @@ public class DesktopNotifier {
     /** One fired alert for a desktop banner. */
     public record Fired(String alertType, String ticker, String direction, String timeframe) {}
 
+    public boolean available() { return IS_MAC; }
+
     /** Whether desktop notifications are enabled AND possible on this host. */
     public boolean isEnabled() {
         AppProperties.Notifications n = props.notifications();
@@ -56,7 +58,12 @@ public class DesktopNotifier {
      * No-op when disabled / non-mac / empty. Never throws.
      */
     public void notifyBatch(List<Fired> fired) {
-        if (!isEnabled() || fired == null || fired.isEmpty()) return;
+        if (isEnabled()) notifyAlerts(fired);
+    }
+
+    /** Market alerts have already passed the journal channel switch in AlertEngine. */
+    public void notifyAlerts(List<Fired> fired) {
+        if (!IS_MAC || fired == null || fired.isEmpty()) return;
         try {
             String title = fired.size() == 1 ? "Trading Alert" : "Trading Alerts (" + fired.size() + ")";
             StringBuilder body = new StringBuilder();

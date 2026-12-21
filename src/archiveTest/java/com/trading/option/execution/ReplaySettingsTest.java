@@ -59,7 +59,8 @@ class ReplaySettingsTest {
         assertEquals(List.of("AMD"),limits.symbols);
         assertEquals(List.of("reversal","orb"),limits.setups);
         assertEquals(List.of(1,15),limits.frames);
-        assertTrue(limits.levels && limits.levelExits && limits.autoDistance && limits.rangeGate && engine.ema20Entry);
+        assertTrue(limits.levels && limits.levelExits && limits.autoDistance && engine.ema20Entry);
+        assertFalse(limits.rangeGate);
         assertEquals(33,limits.minStockAdx);
         assertEquals(2,limits.positions);
         assertEquals(23,engine.rules.maxDrawdown().intValueExact());

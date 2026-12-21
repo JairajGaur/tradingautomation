@@ -32,6 +32,9 @@ class StockContextTest {
             var retest=StockContext.opening(bars,cfg);
             assertEquals(side,retest.side());
             assertEquals("retest",retest.pattern());
+            assertEquals(retest.key(),retest.keyFor(side));
+            assertNull(retest.keyFor(-side));
+            assertNull(StockContext.INSIDE.keyFor(side));
             bars.set(7,side>0?bar(7,102,103,102,103):bar(7,98,98,97,97));
             var continuation=StockContext.opening(bars,cfg);
             assertEquals("continuation",continuation.pattern());

@@ -28,6 +28,11 @@ final class OptionMarketData {
                 ? stocks.fetchHistoricalBars(symbol,1200,"M1","PRE,RTH,ATH")
                 : options.getBars(symbol,"M1",1200);
     }
+    // Warm only the already selected strikes. Missing symbols still use the normal
+    // per-contract lookup, and the engine still verifies every completed timestamp.
+    void prefetch(List<String> symbols) {
+        if (symbols.size() > 1) options.getBarsBatch(symbols,"M1",1200);
+    }
     List<Candle> stockQuarterHours(String root) {
         return stocks.fetchHistoricalBars(root,600,"M15","PRE,RTH,ATH");
     }

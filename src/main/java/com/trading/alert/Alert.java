@@ -9,7 +9,7 @@ import java.util.List;
  * <p>Contract:</p>
  * <ul>
  *   <li>{@link #id()} — stable identifier, used for dedupe keys and logs.</li>
- *   <li>{@link #isEnabled()} — driven by config, checked before each run.</li>
+ *   <li>{@link #isEnabled()} — startup default when no journal preference applies.</li>
  *   <li>{@link #timeframesNeeded()} — timeframes the engine should batch-prefetch
  *       (via the shared BarDataManager) before calling {@link #evaluate}.</li>
  *   <li>{@link #evaluate(List)} — read bars from the shared BarDataManager ONLY (never
@@ -22,7 +22,7 @@ public interface Alert {
     /** Stable id (e.g. "st-adx"). */
     String id();
 
-    /** Whether this alert is enabled (config-driven). */
+    /** Startup default for this alert. */
     boolean isEnabled();
 
     /** This alert's own message prefix, prepended to its notifications (may be empty). */
@@ -35,9 +35,7 @@ public interface Alert {
      * The Telegram chat/channel id this alert's notifications are delivered to. Each alert
      * owns its channel (channels may be the same or different across alerts, by config) —
      * there is NO shared/common channel. The {@link AlertEngine} routes each hit from this
-     * alert to this id. Return {@code null}/blank when unconfigured — the engine then skips
-     * delivery for this alert (logging a warning). Alerts that self-deliver (e.g. the Swift
-     * Trend scanner) may return {@code null} since the engine dispatches nothing for them.
+     * alert to this id. A blank destination skips Telegram but allows desktop banners.
      */
     default String channelId() { return null; }
 

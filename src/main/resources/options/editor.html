@@ -7,14 +7,14 @@
 <span id="paper-message" role="status"></span>
 </div>
 <details id="notifications-panel"><summary><strong>Notifications &amp; alerts</strong><span id="notif-scope"></span></summary>
-<p>Changes take effect immediately without restart. Telegram and desktop delivery are suppressed while disabled. Alert evaluation still runs in the background.</p>
+<p>Save to apply market alert settings immediately. Scans follow market hours and each alert’s schedule. The master switch pauses all five scanners and keeps your selections. These controls do not affect orders or trade confirmations.</p>
 <form autocomplete="off" id="notif-settings">
-<fieldset>
+<fieldset id="market-channels">
 <legend>Delivery channels</legend>
 <label><input type="checkbox" name="telegram-enabled"> Telegram</label>
 <label><input type="checkbox" name="desktop-enabled"> macOS desktop banners</label>
 </fieldset>
-<fieldset>
+<fieldset id="market-types">
 <legend>Alert types</legend>
 <label><input type="checkbox" name="alerts-enabled"> All alerts master switch</label>
 <label><input type="checkbox" name="orb-up-enabled"> ORB Up</label>
@@ -106,7 +106,7 @@ const groups=[
  ['setups','Enabled setups'],
  ['max-otm','OTM strikes beyond ATM','0–20']],
  ['Opening range · Eastern',
- ['range-gate','Restrict all plays to outside the range','Play 5 always enforces this gate. CALL above the high, PUT below the low.'],
+ ['range-gate','Restrict all plays to outside the range','Off keeps Play 5 independent. On requires every CALL above the high and every PUT below the low, including manual entries.'],
  ['range-minutes','Opening range (minutes)','1–60 from 09:30'],
  ['confirmation-minutes','Play 5 confirmation (minutes)','1–30, must divide the range. Option checks remain M1.']],
  ['Underlying Supertrend · 7/3',
@@ -217,43 +217,28 @@ if(notifState){
   const cb=notifForm.querySelector('[name="'+key+'"]');
   if(cb) cb.checked=val!==false;
  }
- // Show summary of disabled items
+ const masterCb=notifForm.elements['alerts-enabled'];
+ const types=Array.from(notifForm.querySelectorAll('#market-types input')).filter(cb=>cb!==masterCb);
+ const channels=Array.from(notifForm.querySelectorAll('#market-channels input'));
  function updateNotifScope(){
-  const disabled=Array.from(notifForm.querySelectorAll('input[type=checkbox]'))
-   .filter(cb=>!cb.checked).map(cb=>cb.closest('label').textContent.trim());
-  notifScope.textContent=disabled.length?'· '+disabled.length+' disabled':'· All enabled';
- }
- updateNotifScope();
-
- // Master switch: when alerts-enabled is unchecked, disable and uncheck all individual alerts
- const masterCb=notifForm.querySelector('[name="alerts-enabled"]');
- const individualAlerts=['orb-up-enabled','orb-down-enabled','st-adx-enabled','swift-scan-enabled','option-vol-st-enabled'];
- function applyMasterSwitch(){
   const on=masterCb.checked;
-  for(const name of individualAlerts){
-   const cb=notifForm.querySelector('[name="'+name+'"]');
-   if(!cb) continue;
+  for(const cb of types){
    cb.disabled=!on;
-   if(!on) cb.checked=false;
-   cb.closest('label').style.opacity=on?'':'0.45';
-   cb.closest('label').style.cursor=on?'':'not-allowed';
+   cb.closest('label').style.opacity=on?'':'0.55';
   }
-  updateNotifScope();
+  const selected=types.filter(cb=>cb.checked).length;
+  const dirty=[...channels,masterCb,...types].some(cb=>vals[cb.name]!==cb.checked);
+  const summary=!on?'Scans paused':!selected?'No scanners selected':
+   selected+' of '+types.length+' scanners selected'+(channels.some(cb=>cb.checked)?'':' · Delivery off');
+  notifScope.textContent=(dirty?'Unsaved · ':'')+summary;
  }
- masterCb.addEventListener('change',applyMasterSwitch);
- applyMasterSwitch(); // apply on load
-
  notifForm.addEventListener('change',updateNotifScope);
+ updateNotifScope();
 
  notifForm.onsubmit=async e=>{
   e.preventDefault();
   const changes={};
-  // When master switch is off, force all individual alerts to false regardless of disabled state
-  const masterOn=notifForm.querySelector('[name="alerts-enabled"]').checked;
-  for(const cb of notifForm.querySelectorAll('input[type=checkbox]')){
-   if(!masterOn && individualAlerts.includes(cb.name)) changes[cb.name]=false;
-   else changes[cb.name]=cb.checked;
-  }
+  for(const cb of [...channels,masterCb,...types]) changes[cb.name]=cb.checked;
   const buttons=notifForm.querySelectorAll('button');
   buttons.forEach(b=>b.disabled=true);
   notifStatus.textContent='Saving…';

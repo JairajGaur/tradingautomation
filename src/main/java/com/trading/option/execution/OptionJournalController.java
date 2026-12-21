@@ -40,8 +40,7 @@ final class OptionJournalController {
         };
         settings=active==null?null:new JournalSettings(env,active,
                 execution.<OptionEngine>map(OptionExecutionController::execution).orElseGet(()->paper.orElseThrow().engine()),policy);
-        Path notifDir = active!=null ? active : (live!=null ? live : null);
-        notificationControl = notifDir!=null ? new NotificationControl(notifDir) : null;
+        notificationControl = active!=null ? new NotificationControl(active,env) : null;
     }
 
     @ModelAttribute
