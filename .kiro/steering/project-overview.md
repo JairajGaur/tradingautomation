@@ -39,6 +39,20 @@ Webull. Use focused offline tests for routine verification.
 
 ## Market data and indicators
 
+- [Stock and option history](../../HISTORY.md) runs in separate archive JVMs. The local viewer
+  on 127.0.0.1:8765 can peek at current minute bars via loopback GET
+  `/api/viewer-cache/{ticker}/{frame}` without fetching or populating the cache.
+  Stock history can fall back to DocumentDB. Option history and candle replay use only DocumentDB
+  with prior warmup for replay EMA and Supertrend.
+  ETH is a viewer filter for PRE plus ATH. The macOS login agent runs
+  `scripts/history_recovery.py` every five minutes and on login, queuing weekdays
+  due by 20:20 ET with universe.txt snapshots even if Docker is unavailable.
+  `RecoveryJob` only downloads off-hours, checkpoints batches in eod_progress,
+  and recovers dated Webull stock bars plus daily option selections per root (nearest
+  listed expiry, 09:30 ET stock open, ATM plus three OTM strikes per side). Option bars
+  use exact OCC codes in a separate collection. Keep archive dependencies outside
+  the trading runtime.
+
 - `MarketDataService` supplies oldest-first `model/Candle` series. `BarDataManager` caches
   and batch-prefetches stock bars by ticker and timeframe. `OptionBarDataManager` handles
   OCC contracts separately. Check `BarQuality` for freshness, gaps and completed bars.

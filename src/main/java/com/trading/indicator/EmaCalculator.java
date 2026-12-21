@@ -67,6 +67,19 @@ public final class EmaCalculator {
         return ema.setScale(PRICE_SCALE, RoundingMode.HALF_UP);
     }
 
+    /** One value per prefix, null until the period is available. Round outputs only. */
+    public static List<BigDecimal> series(List<BigDecimal> prices, int period) {
+        if (period < 1) throw new IllegalArgumentException("period must be positive");
+        var values = new java.util.ArrayList<BigDecimal>(prices.size());
+        BigDecimal multiplier = computeMultiplier(period);
+        BigDecimal ema = null;
+        for (BigDecimal close : prices) {
+            ema = ema == null ? close : applyEmaFormula(close, ema, multiplier);
+            values.add(values.size() + 1 < period ? null : ema.setScale(PRICE_SCALE, RoundingMode.HALF_UP));
+        }
+        return values;
+    }
+
     /**
      * Incrementally updates an existing EMA with one new price value.
      *

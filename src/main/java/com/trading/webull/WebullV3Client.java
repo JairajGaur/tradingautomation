@@ -630,7 +630,7 @@ public class WebullV3Client implements BrokerClient {
      * the SAME envelope: {@code {result:[{symbol, result:[{bar}...]}, ...]}} (option
      * entries additionally carry {@code instrument_id}, which is not needed here).
      */
-    private Map<String, List<Candle>> parseBarsBatch(JsonNode root) {
+    public Map<String, List<Candle>> parseBarsBatch(JsonNode root) {
         Map<String, List<Candle>> out = new java.util.LinkedHashMap<>();
         JsonNode result = root == null ? null
                 : (root.has("result") ? root.get("result")

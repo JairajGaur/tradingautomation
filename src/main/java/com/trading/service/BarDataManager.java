@@ -54,6 +54,13 @@ public class BarDataManager {
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
     private final Map<String, Long> recoveryBoundary = new ConcurrentHashMap<>();
 
+    /** Snapshot for the local viewer. Never locks a ticker, fetches, or populates the cache. */
+    public List<Candle> peekCurrent(String ticker, String timeframe) {
+        Cached found = cache.get(ticker + "|" + timeframe);
+        if (found == null || found.boundary() != currentBoundary(timeframe)) return List.of();
+        return List.copyOf(found.bars());
+    }
+
     /** Targeted recovery used by HA; existing consumers retain their normal cache behavior. */
     public List<Candle> refreshBars(String ticker, String timeframe, int minCount) {
         String tf = MarketDataService.normaliseTimespan(timeframe);

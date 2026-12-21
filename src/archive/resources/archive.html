@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Market history · Trading Automation</title>
+<style>
+*{box-sizing:border-box}body{background:#0b1017;color:#eef3fb;margin:0;font:14px system-ui,sans-serif;--muted:#99aabf;--edge:#293645;--mint:#65e5bf;--rose:#ff808c}
+main{max-width:1200px;margin:auto;padding:0 4% 36px}header,.line,form,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{height:68px;border-bottom:1px solid var(--edge);font-weight:650;letter-spacing:.3px}
+header svg{width:30px;color:var(--mint)}small,label,th,#reply,#legend,summary{color:var(--muted)}header small{margin-left:auto}
+h1{font-size:clamp(24px,4vw,34px);letter-spacing:-1px;margin:24px 0 16px}
+input,select,button{background:#141d29;color:inherit;border:1px solid var(--edge);font:inherit;border-radius:8px;padding:9px;color-scheme:dark}
+button,select,summary{cursor:pointer}button:hover{border-color:var(--mint)}form{border:1px solid #405567;padding:6px;border-radius:13px;background:#141d29}
+#prompt{flex:1;min-width:120px;border:0;font-size:16px;padding-left:12px}form button{background:var(--mint);color:#0d2822;font-weight:700;padding:10px 18px}
+nav{margin:10px 0 18px;gap:7px}nav button{font-size:12px;border-radius:20px;padding:5px 12px;color:#bbcbda;background:none}
+label{font-size:12px}label>*{display:block;margin-top:5px;font-size:14px;color:white}#filters{align-items:flex-end}
+section{border:1px solid var(--edge);border-radius:15px;background:#101823;padding:18px 20px;margin-top:18px}
+h2{margin:0;font-size:22px}#source{margin-left:auto;color:var(--mint);background:#16342f;border-radius:5px;padding:5px 10px;font-size:12px}
+#reply{margin:8px 0 14px;line-height:1.6}#legend,td,th,#price{font:13px ui-monospace,monospace;font-variant-numeric:tabular-nums}
+#price{font-size:21px}#legend{min-height:20px;line-height:1.6}canvas{display:block;width:100%;height:340px;cursor:crosshair}
+#shift{flex:1;min-width:90px;accent-color:var(--mint);padding:0}details{margin-top:18px}summary{padding:8px 0}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right}th,td{padding:10px;border-bottom:1px solid var(--edge)}th{position:sticky;top:0;background:#101823}
+th:first-child,td:first-child{text-align:left}.scroll{max-height:350px;overflow:auto}#status{color:#f9bf75}
+@media(max-width:620px){section{padding:12px}canvas{height:270px}header small{font-size:10px}.line{gap:7px}#legend{min-height:45px}}
+
+[hidden]{display:none!important}
+#mode{margin:18px 0}#mode button[aria-pressed=true],#play,#loadReplay{background:var(--mint);color:#0b2820;font-weight:650}
+#settings{align-items:end;margin-top:12px}#settings input{width:82px}
+#transport{background:#192536;padding:10px;border-radius:10px;margin-bottom:12px;gap:7px}
+#transport button{padding:7px 11px}#seek{min-width:90px;flex:1;accent-color:var(--mint);padding:0}
+button:disabled{cursor:default;opacity:.45}
+#indicators{font:12px ui-monospace,monospace;margin:6px 0}
+#sessions{margin:15px 0;color:#b2c2d7;font-size:12px}#sessions b{margin-right:5px}
+#compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:12px 0}
+#compare div{background:#172231;border-radius:8px;padding:10px;font-size:12px}
+#compare strong{display:block;font-size:16px;margin:4px 0}
+#compare small{font-size:11px}.PRE{color:#ffc16d}.ATH{color:#c4a2ff}.RTH{color:#65e5bf}.ETH{color:#99c7ff}
+#clock{font:13px ui-monospace,monospace}
+</style></head><body><main>
+<header><svg viewBox="0 0 32 32" stroke="currentColor" stroke-width="2"><path d="M6 8v22M16 2v22M26 6v24"/><path stroke-width="6" d="M6 15v9M16 6v11M26 12v9"/></svg>Trading Automation<small>READ ONLY &nbsp; / &nbsp; EASTERN TIME</small></header>
+<h1>Explore market history</h1>
+<div id="mode" class="line"><button id="historyMode" aria-pressed="true">History</button><button id="replayMode" aria-pressed="false">▶ Candle replay</button></div>
+<div id="search"><form id="ask"><input id="prompt" aria-label="Ask about stock history" autocomplete="off" placeholder="Show AAPL M5 last 5 days RTH"><button>Ask ↗</button></form>
+<nav><button>NVDA M15 last 7 days</button><button>SPY M1 RTH</button><button>TSLA daily last 90 days</button></nav></div>
+<div class="line" id="filters">
+<label>Asset<select id="asset"><option>Stock</option><option>Option</option></select></label>
+<label>Underlying<select id="symbol"></select></label>
+<label class="opt" hidden>Selection date<select id="asof"></select></label>
+<label class="opt" hidden>Side<select id="side"><option value="C">Call</option><option value="P">Put</option></select></label>
+<label class="opt" hidden>Strike<select id="strike"></select></label><label>Timeframe<select id="frame"></select></label>
+<label>Session<select id="session"><option value="ALL">All hours</option><option value="PRE">PRE · Pre-market</option><option value="RTH">RTH · Regular</option><option value="ATH">ATH · After-hours</option><option value="ETH">ETH · Extended</option></select></label>
+<label id="fromLabel">From<input type="date" id="start"></label><label><span id="endLabel">Through</span><input type="date" id="end"></label>
+<button id="apply">Apply</button><button id="latest">Latest</button></div>
+<p id="contractNote" hidden></p>
+<div class="line" id="settings" hidden>
+<label>EMA 1<input id="fast" type="number" min="1" max="600" value="20" required></label>
+<label>EMA 2<input id="slow" type="number" min="1" max="600" value="50" required></label>
+<label>ATR length<input id="atr" type="number" min="1" max="200" value="7" required></label>
+<label>ST factor<input id="factor" type="number" min=".01" max="20" step=".01" value="2" required></label>
+<button id="loadReplay">Load replay</button><small>DocumentDB only · Starts paused</small></div>
+<small id="optionHours" hidden>Option bars by start time ET · PRE before 09:30 · RTH 09:30–16:00 · ATH from 16:00 · ETH = PRE + ATH. Availability varies by contract.</small>
+<div id="sessions" class="line"><span><b class="PRE">PRE</b>04:00–09:30</span><span><b class="RTH">RTH</b>09:30–16:00</span><span><b class="ATH">ATH</b>16:00–20:00</span><span><b class="ETH">ETH</b>PRE + ATH</span></div>
+<p id="status" role="status"></p><button id="retry" hidden>Retry</button>
+<section id="panel" hidden>
+<div class="line"><h2 id="title"></h2><span id="price"></span><span id="change"></span><span id="source"></span></div>
+<div id="reply"></div>
+<div id="transport" class="line" hidden>
+<button id="reset" aria-label="Restart replay">↺</button><button id="prev" aria-label="Previous candle">◀</button>
+<button id="play">▶ Play</button><button id="next" aria-label="Next candle">▶</button>
+<select id="speed" aria-label="Playback speed"><option value="2000">0.5×</option><option value="1000" selected>1×</option><option value="500">2×</option><option value="250">4×</option><option value="125">8×</option></select>
+<input type="range" min="1" id="seek" aria-label="Replay position"><span id="clock"></span></div>
+<div id="legend"></div><div id="indicators" class="line" hidden><span id="ema1" style="color:#ffca64"></span><span id="ema2" style="color:#8dbaff"></span><span id="trend"></span><small id="warmup"></small></div><canvas id="chart" aria-label="Candlesticks and volume"></canvas>
+<div class="line"><small id="extent"></small><input id="shift" aria-label="Scroll through bars" type="range" min="0"><select id="zoom" aria-label="Visible candles"><option>48</option><option selected>96</option><option>180</option><option>All</option></select></div>
+<div id="compare"></div><small id="compareNote">Session moves use first open to last close. ETH combines PRE and ATH and includes the intervening price move.</small>
+<details open><summary>Historical bars · newest first</summary><div class="scroll"><table><thead><tr><th>Date & time ET</th><th>Session</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody id="table"></tbody></table></div><button id="more">Load more</button></details>
+</section>
+<p><small>Stock history checks the app cache first. Option history and replay use only DocumentDB. Latest uses the newest available data. Dates are inclusive. Missing bars stay empty. Session filters use standard ET hours.</small></p>
+</main><script>
+const $=id=>document.getElementById(id), val=id=>$(id).value, set=(id,v)=>$(id).textContent=v;
+const canvas=$('chart'), ctx=canvas.getContext('2d'), fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:6});
+let symbols,frames,rows=[],shown=0,seq=0,tf;
+const intraday=f=>/^M\d+$/.test(f);
+const defaults=f=>intraday(f)?1:({D:120,W:730,M:3650,Y:36525})[f];
+let replay=false,tape=[],timer=null,active,periods=[];
+const optionMode=()=>val('asset')==='Option';
+const selectedTicker=()=>optionMode()?val('strike'):val('symbol');
+let selectionDays=[];
+function showStrikes(){
+ invalidate();
+ const day=selectionDays.find(d=>d.day===val('asof'));
+ $('strike').replaceChildren();
+ if(!day)return;
+ const chain=day.contracts.filter(s=>s.at(-9)===val('side'));
+ chain.forEach((occ,i)=>{
+  const label=(i===0?'ATM':'OTM '+i)+' · $'+fmt(Number(occ.slice(-8))/1000);
+  $('strike').add(new Option(label,occ));
+ });
+ if(!chain.length){set('status','No stored contracts for this side.');return}
+ showContract();
+}
+function showContract(){
+ invalidate();
+ const day=selectionDays.find(d=>d.day===val('asof')),occ=selectedTicker();
+ if(!day||!occ)return;
+ const expiry=occ.slice(-15,-9);
+ set('contractNote',occ+' · Expires 20'+expiry.slice(0,2)+'-'+expiry.slice(2,4)+'-'+expiry.slice(4)+
+  ' · Strikes selected at the 09:30 ET open on '+day.day+' · DocumentDB only');
+ $('start').value=$('end').value=day.day;
+ if(!replay)load(day.day,day.day);
+}
+async function selectAsset(){
+ invalidate();sessionMode();
+ const id=seq,option=optionMode();
+ $('search').hidden=option||replay;
+ document.querySelectorAll('.opt').forEach(el=>el.hidden=!option);
+ $('contractNote').hidden=!option;set('contractNote','');
+ $('asof').replaceChildren();$('strike').replaceChildren();selectionDays=[];
+ if(!option){if(!replay)$('latest').click();return}
+ set('status','Reading archived contracts…');
+ try{
+  const days=await request('/contracts/'+val('symbol'));
+  if(id!==seq)return;
+  if(!days.length)throw Error('No archived option selections for '+val('symbol')+' yet.');
+  selectionDays=days;
+  days.forEach(d=>$('asof').add(new Option(d.day,d.day)));
+  showStrikes();
+ }catch(e){fail(id,e,selectAsset)}
+}
+$('asset').onchange=selectAsset;
+$('symbol').onchange=()=>{if(optionMode())selectAsset()};
+$('asof').onchange=$('side').onchange=showStrikes;
+$('strike').onchange=showContract;
+function sessionMode(){
+ const minute=intraday(val('frame'));
+ $('sessions').hidden=!minute||optionMode();$('optionHours').hidden=!minute||!optionMode();
+ $('fromLabel').hidden=replay&&minute;
+ set('endLabel',replay&&minute?'Session date':'Through');
+ $('session').disabled=!intraday(val('frame'));if($('session').disabled)$('session').value='ALL' }
+function stop(){
+ clearInterval(timer);timer=null;set('play','▶ Play');
+}
+function invalidate(){
+ seq++;stop();tape=[];rows=[];$('panel').hidden=true;$('retry').hidden=true;set('status','');
+}
+function mode(on){
+ if(replay===on)return;
+ invalidate();replay=on;
+ $('replayMode').setAttribute('aria-pressed',on);$('historyMode').setAttribute('aria-pressed',!on);
+ for(const id of ['search','apply','latest'])$(id).hidden=on;
+ for(const id of ['settings','transport','indicators'])$(id).hidden=!on;
+ sessionMode();$('search').hidden=on||optionMode();
+ if(optionMode()&&!val('strike')){selectAsset();return}
+ if(!on&&optionMode())load(val('asof'),val('asof'));
+ else if(!on)$('latest').click();
+ else if(!val('end'))$('end').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(new Date());
+}
+$('historyMode').onclick=()=>mode(false);$('replayMode').onclick=()=>mode(true);
+for(const node of document.querySelectorAll('#filters input,#filters select,#settings input')){
+ node.addEventListener('input',()=>{if(replay)invalidate()});
+}
+function fail(id,e,retry){
+ if(id!==seq)return;
+ set('status',e.message);$('retry').hidden=false;$('retry').onclick=retry;
+}
+async function request(path){
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),9000);
+ try{
+  const res=await fetch(path,{signal:controller.signal});
+  if(res.status===400)throw Error('Check dates and settings. Use up to 14 days for M1–M3, 90 for other minute bars or 36,525 for calendar bars.');
+  if(!res.ok)throw Error('Local DocumentDB is unavailable. Check Docker and the documentdb container, then retry.');
+  return await res.json();
+ }catch(e){
+  if(e.name==='AbortError'||e instanceof TypeError)throw Error('Local history service unavailable. Check the viewer and DocumentDB, then retry.');
+  throw e;
+ }finally{clearTimeout(timeout)}
+}
+async function loadReplay(){
+ if(!selectedTicker()){selectAsset();return}
+ invalidate();sessionMode();
+ const id=seq,s=selectedTicker(),f=val('frame'),ses=val('session'),end=val('end'),start=intraday(f)?end:val('start');
+ if(!start||!end||start>end){set('status','Choose a valid session date or date range.');return}
+ for(const el of document.querySelectorAll('#settings input'))if(!el.reportValidity())return;
+ periods=['fast','slow','atr','factor'].map(k=>Number(val(k)));
+ set('status','Loading archived candles…');
+ try{
+  const data=await request(['/replay',s,f,start,end,ses,...periods].join('/'));
+  if(id!==seq)return;
+  if(!data.rows.length)throw Error('No archived bars for this date and session. Try another date or All hours.');
+  tf=f;tape=data.rows;active={s,ses,source:data.source};
+  $('seek').max=tape.length;
+  set('warmup',data.warmup+' prior bars · — means warming up');
+  set('status','');$('panel').hidden=false;step(1);
+ }catch(e){fail(id,e,loadReplay)}
+}
+function step(pos){
+ if(!tape.length)return;
+ pos=Math.max(1,Math.min(tape.length,pos));rows=tape.slice(0,pos);
+ $('seek').value=pos;$('prev').disabled=$('reset').disabled=pos===1;$('next').disabled=pos===tape.length;
+ $('play').disabled=tape.length===1;
+ if(pos===tape.length){stop();set('play','↺ Replay')}
+ set('clock',(intraday(tf)?rows.at(-1)[1]:rows.at(-1)[0])+' ET · '+pos+' / '+tape.length);
+ render();
+}
+function play(){
+ if(rows.length===tape.length)step(1);
+ set('play','Ⅱ Pause');timer=setInterval(()=>step(rows.length+1),+val('speed'));
+}
+$('loadReplay').onclick=loadReplay;
+$('play').onclick=()=>timer?stop():play();
+$('speed').onchange=()=>{if(timer){stop();play()}};
+$('prev').onclick=()=>{stop();step(rows.length-1)};
+$('next').onclick=()=>{stop();step(rows.length+1)};
+$('reset').onclick=()=>{stop();step(1)};
+$('seek').oninput=()=>{stop();step(+val('seek'))};
+async function load(from,to){
+ if(!selectedTicker()){selectAsset();return}
+ invalidate();
+ const id=++seq,s=selectedTicker(),f=val('frame');sessionMode();
+ const ses=val('session');$('panel').hidden=true;set('status','Reading bars…');
+ try{
+ const data=await request(['/bars',s,f,from,to,ses].join('/'));if(id!==seq)return;
+ if(data.from&&data.to){$('start').value=data.from;$('end').value=data.to}
+ rows=data.rows;tf=f;
+ if(!rows.length)throw Error('No completed '+s+' '+f+' bars for this selection in '+data.source+'. Try Latest or another interval.');
+ set('status','');$('panel').hidden=false;
+ active={s,ses,source:data.source};render();
+ }catch(e){fail(id,e,()=>load(from,to))}
+}
+function render(){
+ const {s,ses,source}=active,f=tf;
+ const first=rows[0],last=rows.at(-1),pct=100*(last[6]/first[3]-1);
+ set('title',s+' · '+f);set('price','$'+fmt(last[6]));set('change',(pct>=0?'+':'')+pct.toFixed(2)+'%');
+ $('change').style.color=pct>=0?'#65e5bf':'#ff808c';set('source',source);
+ const stamp=r=>r[0]+(intraday(f)?' '+r[1]:'');
+ set('reply',fmt(rows.length)+(rows.length===1?' bar from ':' bars from ')+stamp(first)+' to '+stamp(last)+' ET · '+ses+
+ ' · High '+fmt(Math.max(...rows.map(r=>+r[4])))+' · Low '+fmt(Math.min(...rows.map(r=>+r[5])))+' · Volume '+fmt(rows.reduce((a,r)=>a+r[7],0)));
+ shown=0;$('table').replaceChildren();more();zoom();
+ compare();
+}
+function compare(){
+ const box=$('compare');box.replaceChildren();
+ box.hidden=$('compareNote').hidden=!intraday(tf)||active.ses!=='ALL';
+ if(box.hidden)return;
+ for(const key of ['PRE','RTH','ATH','ETH']){
+  const subset=rows.filter(r=>key==='ETH'?['PRE','ATH'].includes(r[2]):r[2]===key);
+  const card=document.createElement('div'),label=document.createElement('b'),move=document.createElement('strong'),volume=document.createElement('small');
+  label.className=key;label.textContent=key;
+  if(subset.length){
+   const pct=100*(subset.at(-1)[6]/subset[0][3]-1);
+   move.textContent=(pct>=0?'+':'')+pct.toFixed(2)+'%';
+   volume.textContent=fmt(subset.reduce((sum,r)=>sum+r[7],0))+' vol · '+subset.length+(subset.length===1?' bar':' bars');
+  }else{move.textContent='—';volume.textContent='No visible bars'}
+  card.append(label,move,volume);box.append(card);
+ }
+}
+function more(){
+ const end=Math.min(shown+100,rows.length);
+ for(;shown<end;shown++){const r=rows[rows.length-1-shown],tr=$('table').insertRow();
+ [r[0]+(intraday(tf)?' '+r[1]:''),...r.slice(2,7),fmt(r[7])].forEach((v,i)=>{const cell=tr.insertCell();cell.textContent=v;if(i===1)cell.className=r[2]})}
+ $('more').hidden=shown>=rows.length;
+}
+function zoom(){const max=Math.max(0,rows.length-(+val('zoom')||rows.length));$('shift').max=max;$('shift').value=max;$('shift').disabled=!max;draw()}
+function draw(mouse){
+ if(!rows.length||$('panel').hidden)return;
+ const a=+val('shift'),data=rows.slice(a,a+(+val('zoom')||rows.length)),n=data.length;
+ const w=canvas.clientWidth-68,h=canvas.clientHeight,ratio=devicePixelRatio||1;
+ canvas.width=canvas.clientWidth*ratio;canvas.height=h*ratio;ctx.scale(ratio,ratio);
+ const overlays=replay?data.flatMap(r=>r.slice(8,11).filter(v=>v!=null)):[];
+ const dx=w/Math.max(12,n),hi=Math.max(...overlays,...data.map(r=>+r[4])),lo=Math.min(...overlays,...data.map(r=>+r[5])),span=hi-lo||1;
+ const y=p=>12+(hi-p)/span*(h*.68),vol=Math.max(1,...data.map(r=>r[7]));
+ data.forEach((r,i)=>{
+  ctx.fillStyle=({PRE:'#ffc16d14',ATH:'#c4a2ff1c',RTH:'#65e5bf06'})[r[2]]||'transparent';
+  ctx.fillRect(i*dx,0,dx,h-24);
+ });
+ ctx.font='11px monospace';ctx.fillStyle='#97acc1';
+ for(let i=0;i<=4;i++){const p=hi-i*span/4;ctx.fillStyle='#263443';ctx.fillRect(0,y(p),w,1);ctx.fillStyle='#97acc1';ctx.fillText(p.toFixed(2),w+7,y(p)+4)}
+ data.forEach((r,i)=>{
+ const x=(i+.5)*dx,b=Math.max(1,dx*.65),color=+r[6]>=+r[3]?'#56dab4':'#fa7c87';
+ ctx.fillStyle=color;ctx.fillRect(x,y(r[4]),1,Math.max(1,y(r[5])-y(r[4])));
+ ctx.fillRect(x-b/2,Math.min(y(r[3]),y(r[6])),b,Math.max(1,Math.abs(y(r[3])-y(r[6]))));
+ ctx.fillStyle=color+'66';ctx.fillRect(x-b/2,h-26,b,-h*.16*r[7]/vol);
+ if(i%Math.max(1,Math.ceil(95/dx))===0){ctx.fillStyle='#97acc1';ctx.fillText(intraday(tf)&&data[0][0]===data.at(-1)[0]?r[1]:r[0],i*dx,h-6)}
+ });
+ if(replay){
+  for(const col of [8,9,10]){
+   ctx.lineWidth=col===10?2.4:1.6;
+   data.forEach((r,j)=>{
+    if(r[col]==null)return;
+    const color=col===8?'#ffca64':col===9?'#8dbaff':r[11]==='UP'?'#58f5bf':'#ff8098';
+    const prev=data[j-1],x=(j+.5)*dx;
+    ctx.strokeStyle=ctx.fillStyle=color;
+    if(prev&&prev[col]!=null&&(col!==10||prev[11]===r[11])){
+     ctx.beginPath();ctx.moveTo(x-dx,y(prev[col]));ctx.lineTo(x,y(r[col]));ctx.stroke();
+    }else{ctx.beginPath();ctx.arc(x,y(r[col]),2.3,0,Math.PI*2);ctx.fill()}
+   });
+  }
+ }
+ const i=mouse==null?n-1:Math.min(n-1,Math.max(0,Math.floor(mouse/dx))),r=data[i];
+ if(mouse!=null){ctx.fillStyle='#ffffff66';ctx.fillRect(dx*(i+.5),0,1,h-24)}
+ if(replay){
+  const value=k=>r[k]==null?'—':fmt(r[k]);
+  set('ema1','EMA '+periods[0]+'  '+value(8));set('ema2','EMA '+periods[1]+'  '+value(9));
+  set('trend','Supertrend '+periods[2]+'/'+periods[3]+'  '+value(10)+' '+(r[11]||''));
+  $('trend').style.color=r[11]==='DOWN'?'#ff8098':'#58f5bf';
+ }
+ set('legend',r[0]+' '+(intraday(tf)?r[1]+' '+r[2]:'')+'   O '+r[3]+'  H '+r[4]+'  L '+r[5]+'  C '+r[6]+'  Vol '+fmt(r[7]));
+ set('extent',(a+1)+'–'+(a+n)+' of '+fmt(rows.length));
+}
+function ask(text){
+ const q=text.toUpperCase().replace(/(\d+)\s*[- ]?MIN(UTE)?S?\b/g,'M$1').replace(/PRE[- ]?MARKET/,'PRE').replace(/AFTER[- ]?HOURS/,'ATH').replace(/EXTENDED( HOURS)?/,'ETH').replace(/REGULAR( HOURS)?/,'RTH');
+ const tokens=q.match(/[A-Z0-9.-]+/g)||[],s=tokens.find(t=>symbols.includes(t)),dates=q.match(/\d{4}-\d{2}-\d{2}/g)||[];
+ const f=tokens.find(t=>frames.includes(t))||({DAILY:'D',WEEKLY:'W',MONTHLY:'M',YEARLY:'Y'})[tokens.find(t=>/^(DAILY|WEEKLY|MONTHLY|YEARLY)$/.test(t))]||val('frame');
+ const days=q.match(/LAST\s+(\d+)\s+DAYS?/);
+ if(!s||tokens.some(t=>/^M\d+$/.test(t)&&!frames.includes(t))){set('status','Choose a stock and timeframe from the lists. Try AAPL M5 last 5 days RTH.');return}
+ $('symbol').value=s;$('frame').value=f;$('session').value=tokens.find(t=>['PRE','RTH','ATH','ETH'].includes(t))||'ALL';
+ load(dates[0]||'last'+(days?days[1]:defaults(f)),dates.at(-1)||'latest');
+}
+$('ask').onsubmit=e=>{e.preventDefault();ask(val('prompt'))};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{$('prompt').value=b.textContent;ask(b.textContent)});
+$('more').onclick=more;$('shift').oninput=()=>draw();$('zoom').onchange=zoom;
+canvas.onpointermove=e=>draw(e.offsetX);canvas.onpointerleave=()=>draw();window.onresize=()=>draw();
+$('apply').onclick=()=>load(val('start'),val('end'));
+$('latest').onclick=()=>load('last'+defaults(val('frame')),'latest');
+$('frame').onchange=sessionMode;
+fetch('/catalog').then(r=>r.json()).then(d=>{
+ symbols=d.symbols;frames=d.frames;symbols.forEach(s=>$('symbol').add(new Option(s,s)));frames.forEach(f=>$('frame').add(new Option(f,f)));
+ $('frame').value='M5';$('latest').click()
+}).catch(()=>set('status','Unable to load universe.txt. Refresh to retry.'));
+</script></body></html>

@@ -1,0 +1,6 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+archive="${ARCHIVE_HOME:-$PWD/build/archive}"
+exec nice -n 15 /opt/homebrew/opt/openjdk@17/bin/java -Xmx256m -XX:ActiveProcessorCount=1 \
+  -cp "$archive:$archive/*" com.trading.archive.ArchiveJob "$@"

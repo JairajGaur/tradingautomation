@@ -20,6 +20,20 @@ class StockBarRecoveryTest {
     }
 
     @Test
+    void viewerCannotFillOrRefreshTheCache() {
+        var manager = new BarDataManager(market, props);
+        assertTrue(manager.peekCurrent("AAPL", "M15").isEmpty());
+        verifyNoInteractions(market);
+        var rows = List.of(candle(60));
+        when(market.fetchHistoricalBars("AAPL", 700, "M15", null)).thenReturn(rows);
+        manager.getBars("AAPL", "M15", 1);
+        clearInvocations(market);
+        assertEquals(rows, manager.peekCurrent("AAPL", "M15"));
+        assertTrue(manager.peekCurrent("AAPL", "M5").isEmpty());
+        verifyNoInteractions(market);
+    }
+
+    @Test
     void nativeRecoveryInvalidatesOnlyTargetCacheAndLimitsRetries() {
         when(props.engine().warmupBars()).thenReturn(100);
         var old = List.of(candle(3600));

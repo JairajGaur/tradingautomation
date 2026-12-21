@@ -54,3 +54,32 @@ dependencies {
 tasks.named('test') {
     useJUnitPlatform()
 }
+
+// Offline tooling only. Neither the archive nor its driver ships in bootJar.
+sourceSets {
+    archive {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+    archiveTest {
+        compileClasspath += sourceSets.main.output + sourceSets.archive.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.archive.output
+    }
+}
+configurations.archiveImplementation.extendsFrom configurations.implementation
+dependencies {
+    archiveImplementation 'org.mongodb:mongodb-driver-sync'
+}
+configurations.archiveTestImplementation.extendsFrom configurations.archiveImplementation, configurations.testImplementation
+configurations.archiveTestRuntimeOnly.extendsFrom configurations.testRuntimeOnly
+
+tasks.register('archiveTest', Test) {
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.archiveTest.output.classesDirs
+    classpath = sourceSets.archiveTest.runtimeClasspath
+}
+
+tasks.register('installArchive', Sync) {
+    from sourceSets.archive.runtimeClasspath
+    into layout.buildDirectory.dir('archive')
+}
