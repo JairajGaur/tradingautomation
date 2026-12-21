@@ -3,226 +3,498 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Option Setups Playbook</title>
+<title>Options / Strategy Playbook</title>
 <style>
-  :root {
-    --bg: #0f1117;
-    --surface: #1a1d27;
-    --border: #2a2d3a;
-    --text: #e2e4ed;
-    --muted: #8b8fa8;
-    --accent: #4f8ef7;
-    --green: #3ecf8e;
-    --red: #f26b6b;
-    --yellow: #f0c060;
-    --code-bg: #12141c;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 15px; line-height: 1.65; padding: 2rem 1rem; }
-  .container { max-width: 960px; margin: 0 auto; }
-  h1 { font-size: 1.9rem; color: #fff; margin-bottom: 0.4rem; }
-  h2 { font-size: 1.25rem; color: var(--accent); margin: 2rem 0 0.75rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); }
-  h3 { font-size: 1.05rem; color: var(--yellow); margin: 1.5rem 0 0.5rem; }
-  h4 { font-size: 0.95rem; color: var(--muted); margin: 1.2rem 0 0.4rem; text-transform: uppercase; letter-spacing: 0.05em; }
-  p { margin-bottom: 0.85rem; }
-  a { color: var(--accent); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  .subtitle { color: var(--muted); font-size: 0.9rem; margin-bottom: 1.5rem; }
-  .links { display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 2rem; }
-  .links a { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 0.35rem 0.75rem; font-size: 0.85rem; color: var(--accent); }
-  .links a:hover { border-color: var(--accent); text-decoration: none; }
-  table { width: 100%; border-collapse: collapse; margin: 1rem 0 1.5rem; font-size: 0.9rem; }
-  th { background: var(--surface); color: var(--muted); text-align: left; padding: 0.6rem 0.85rem; font-weight: 600; border-bottom: 1px solid var(--border); }
-  td { padding: 0.55rem 0.85rem; border-bottom: 1px solid var(--border); vertical-align: top; }
-  tr:last-child td { border-bottom: none; }
-  tr:hover td { background: rgba(255,255,255,0.02); }
-  code { background: var(--code-bg); color: #a8d8a8; font-family: "SF Mono", "Fira Code", monospace; font-size: 0.85em; padding: 0.15em 0.4em; border-radius: 4px; border: 1px solid var(--border); }
-  pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; margin: 1rem 0 1.5rem; overflow-x: auto; }
-  pre code { background: none; border: none; padding: 0; font-size: 0.88rem; color: #c8e6c9; }
-  ul, ol { margin: 0.5rem 0 1rem 1.5rem; }
-  li { margin-bottom: 0.4rem; }
-  .play-badge { display: inline-block; padding: 0.15em 0.55em; border-radius: 4px; font-size: 0.8em; font-weight: 700; margin-right: 0.4em; }
-  .fresh  { background: rgba(79,142,247,0.15); color: #4f8ef7; border: 1px solid #4f8ef720; }
-  .reversal { background: rgba(240,192,96,0.15); color: #f0c060; border: 1px solid #f0c06020; }
-  .continuation { background: rgba(62,207,142,0.15); color: #3ecf8e; border: 1px solid #3ecf8e20; }
-  .wick { background: rgba(242,107,107,0.15); color: #f26b6b; border: 1px solid #f26b6b20; }
-  .orb { background: rgba(180,120,255,0.15); color: #c084fc; border: 1px solid #c084fc20; }
-  .note { background: var(--surface); border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; padding: 0.75rem 1rem; margin: 1rem 0; font-size: 0.9rem; color: var(--muted); }
-  .section { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.5rem; margin-bottom: 1.5rem; }
+:root {
+  --bg: #0c0e14;
+  --surface: #13151f;
+  --card: #181b27;
+  --border: #242736;
+  --text: #dde1f0;
+  --muted: #7b80a0;
+  --accent: #5b8df6;
+  --green: #3ecf8e;
+  --red: #f26b6b;
+  --yellow: #f0c060;
+  --purple: #c084fc;
+  --call: #3ecf8e;
+  --put: #f26b6b;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;line-height:1.6;min-height:100vh}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code{background:#0f1119;color:#a8d8a8;font-family:"SF Mono","Fira Code",monospace;font-size:.82em;padding:.12em .4em;border-radius:3px;border:1px solid var(--border)}
+
+/* ── Header ── */
+.header{background:var(--surface);border-bottom:1px solid var(--border);padding:1.1rem 2rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.header-logo{color:var(--accent);font-weight:700;font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;opacity:.7}
+.header-sep{color:var(--border);font-size:.85rem}
+.header-title{font-weight:700;font-size:.85rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.header-links{margin-left:auto;display:flex;gap:.5rem;flex-wrap:wrap}
+.header-links a{font-size:.78rem;color:var(--muted);background:var(--card);border:1px solid var(--border);border-radius:5px;padding:.25rem .65rem;transition:border-color .15s,color .15s}
+.header-links a:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+
+/* ── Layout ── */
+.container{max-width:1000px;margin:0 auto;padding:2rem 1.5rem}
+.intro{color:var(--muted);font-size:.88rem;margin-bottom:2rem}
+h2{font-size:.72rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:2.5rem 0 1rem}
+h3{font-size:.9rem;font-weight:600;color:var(--text);margin:1.25rem 0 .5rem}
+
+/* ── Direction toggle ── */
+.dir-toggle{display:flex;gap:.6rem;margin-bottom:2rem}
+.dir-btn{flex:1;max-width:140px;border:1px solid var(--border);background:var(--card);color:var(--muted);border-radius:8px;padding:.6rem 1rem;font-size:.88rem;font-weight:600;cursor:pointer;transition:all .15s;display:flex;align-items:center;gap:.5rem;justify-content:center}
+.dir-btn:hover{border-color:var(--muted)}
+.dir-btn.active-call{border-color:var(--call);color:var(--call);background:rgba(62,207,142,.08)}
+.dir-btn.active-put{border-color:var(--put);color:var(--put);background:rgba(242,107,107,.08)}
+
+/* ── Steps ── */
+.steps{display:flex;flex-direction:column;gap:.5rem;margin-bottom:2rem}
+.step{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden;transition:border-color .2s}
+.step.active{border-color:var(--accent)}
+.step-header{padding:.85rem 1.1rem;display:flex;align-items:center;gap:.75rem;cursor:pointer;user-select:none}
+.step-num{background:var(--surface);border:1px solid var(--border);border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:.75rem;font-weight:700;color:var(--muted);flex-shrink:0}
+.step.active .step-num{background:rgba(91,141,246,.15);border-color:var(--accent);color:var(--accent)}
+.step-label{font-weight:600;font-size:.9rem}
+.step-sub{font-size:.78rem;color:var(--muted);margin-left:auto}
+.step-body{padding:0 1.1rem 1.1rem;display:none;border-top:1px solid var(--border)}
+.step.open .step-body{display:block}
+
+/* ── Setup tabs ── */
+.setup-tabs{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:1.25rem;padding-top:1rem}
+.setup-tab{border:1px solid var(--border);background:var(--surface);color:var(--muted);border-radius:6px;padding:.35rem .8rem;font-size:.8rem;font-weight:600;cursor:pointer;transition:all .15s}
+.setup-tab:hover{border-color:var(--muted);color:var(--text)}
+.setup-tab.active{border-color:var(--accent);color:var(--accent);background:rgba(91,141,246,.1)}
+.setup-panel{display:none}
+.setup-panel.active{display:block}
+
+/* ── Checklist ── */
+.checklist{display:flex;flex-direction:column;gap:.5rem;margin:.75rem 0}
+.check-item{display:flex;gap:.75rem;align-items:flex-start;background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:.7rem .9rem}
+.check-icon{font-size:1rem;flex-shrink:0;margin-top:.05rem}
+.check-title{font-weight:600;font-size:.85rem;color:var(--text);margin-bottom:.15rem}
+.check-desc{font-size:.8rem;color:var(--muted);line-height:1.5}
+
+/* ── Stock breakdown ── */
+.stock-note{background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:0 7px 7px 0;padding:.75rem 1rem;margin:.75rem 0;font-size:.83rem;color:var(--muted);line-height:1.6}
+.stock-note strong{color:var(--text)}
+
+/* ── Setup badge ── */
+.badge{display:inline-block;padding:.12em .55em;border-radius:4px;font-size:.75em;font-weight:700;margin-right:.3em;vertical-align:middle}
+.badge-fresh{background:rgba(91,141,246,.15);color:#5b8df6;border:1px solid rgba(91,141,246,.2)}
+.badge-reversal{background:rgba(240,192,96,.15);color:#f0c060;border:1px solid rgba(240,192,96,.2)}
+.badge-continuation{background:rgba(62,207,142,.15);color:#3ecf8e;border:1px solid rgba(62,207,142,.2)}
+.badge-wick{background:rgba(242,107,107,.15);color:#f26b6b;border:1px solid rgba(242,107,107,.2)}
+.badge-orb{background:rgba(192,132,252,.15);color:#c084fc;border:1px solid rgba(192,132,252,.2)}
+
+/* ── Calculator ── */
+.calc-box{background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:1rem 1.1rem;margin:.75rem 0}
+.calc-row{display:flex;gap:.75rem;flex-wrap:wrap;align-items:flex-end;margin-bottom:.75rem}
+.calc-field{display:flex;flex-direction:column;gap:.3rem;min-width:140px}
+.calc-field label{font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.calc-field input{background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.45rem .7rem;font-size:.9rem;width:100%}
+.calc-field input:focus{outline:none;border-color:var(--accent)}
+.calc-results{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.5rem}
+.calc-result{background:var(--card);border:1px solid var(--border);border-radius:7px;padding:.6rem .9rem;min-width:120px}
+.calc-result-label{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.2rem}
+.calc-result-value{font-size:1.05rem;font-weight:700}
+.val-green{color:var(--green)}
+.val-red{color:var(--red)}
+.val-yellow{color:var(--yellow)}
+.val-muted{color:var(--muted)}
+
+/* ── Timeline ── */
+.timeline{position:relative;padding-left:1.5rem;margin:.75rem 0}
+.timeline::before{content:'';position:absolute;left:.45rem;top:.5rem;bottom:.5rem;width:1px;background:var(--border)}
+.tl-item{position:relative;margin-bottom:.85rem;padding-left:.75rem}
+.tl-item::before{content:'';position:absolute;left:-.75rem;top:.45rem;width:8px;height:8px;border-radius:50%;background:var(--border);border:2px solid var(--surface)}
+.tl-item.highlight::before{background:var(--accent);border-color:var(--accent)}
+.tl-time{font-size:.78rem;font-weight:700;color:var(--accent);margin-bottom:.1rem}
+.tl-desc{font-size:.82rem;color:var(--muted)}
+.tl-note{font-size:.76rem;color:var(--border);margin-top:.15rem}
+
+/* ── Protection table ── */
+.protect-table{width:100%;border-collapse:collapse;margin:.75rem 0;font-size:.82rem}
+.protect-table th{background:var(--surface);color:var(--muted);text-align:left;padding:.5rem .75rem;font-weight:600;border-bottom:1px solid var(--border);font-size:.72rem;text-transform:uppercase;letter-spacing:.05em}
+.protect-table td{padding:.5rem .75rem;border-bottom:1px solid var(--border);vertical-align:top}
+.protect-table tr:last-child td{border-bottom:none}
+
+/* ── Info grid ── */
+.info-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:.6rem;margin:.75rem 0}
+.info-card{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:.75rem .9rem}
+.info-card-label{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.25rem}
+.info-card-value{font-size:.88rem;font-weight:600;color:var(--text)}
+.info-card-sub{font-size:.76rem;color:var(--muted);margin-top:.15rem}
+
+/* ── Footer ── */
+.footer{margin-top:3rem;padding-top:1.5rem;border-top:1px solid var(--border);font-size:.76rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between}
+.footer a{color:var(--muted)}
+.footer a:hover{color:var(--accent)}
 </style>
 </head>
 <body>
+
+<div class="header">
+  <span class="header-logo">◈ &nbsp;Options</span>
+  <span class="header-sep">/</span>
+  <span class="header-title">Strategy Playbook</span>
+  <div class="header-links">
+    <a href="http://127.0.0.1:8080/options/journal?report=active" target="_blank">📋 Journal</a>
+    <a href="http://127.0.0.1:8080/api/options/simulation/policy" target="_blank">⚙️ Policy</a>
+    <a href="http://127.0.0.1:8080/api/options/execution/session" target="_blank">📊 Session</a>
+  </div>
+</div>
+
 <div class="container">
 
-  <h1>Option Setups Playbook</h1>
-  <p class="subtitle">All times Eastern. Candle timestamps mark the start of the bar. The 09:46 M1 candle first becomes eligible after 09:47.</p>
+  <p class="intro">When does a trade qualify? Choose a direction and setup to see what the scanner checks.<br>
+  All times Eastern. Candle timestamps mark bar start. The 09:46 M1 candle is eligible after 09:47.</p>
 
-  <div class="links">
-    <a href="http://127.0.0.1:8080/options/journal?report=active" target="_blank">📋 Options journal</a>
-    <a href="http://127.0.0.1:8080/api/options/simulation/policy" target="_blank">⚙️ Effective policy</a>
-    <a href="http://127.0.0.1:8765/" target="_blank">📈 History &amp; candle replay</a>
+  <!-- Direction -->
+  <h2>Direction</h2>
+  <div class="dir-toggle">
+    <button class="dir-btn active-call" id="btn-call" onclick="setDir('call')">↗ CALL</button>
+    <button class="dir-btn" id="btn-put" onclick="setDir('put')">↘ PUT</button>
   </div>
 
-  <h2>Current journal and available plays</h2>
-  <p>The checked policy uses <strong>Fresh, Reversal, Continuation and Wick</strong>. Automatic stop-distance limits, the opening range gate, Play 5 and underlying Supertrend entry and exit checks are off. Saved journal overrides can change these values. Check <strong>Play symbols &amp; guardrails</strong> and the active mode before interpreting any run.</p>
+  <!-- Steps -->
+  <h2>When does a trade qualify?</h2>
+  <div class="steps">
 
-  <table>
-    <thead><tr><th>Play</th><th>Setup key</th><th>Trigger</th><th>Direction</th><th>Stock M5 ADX</th></tr></thead>
-    <tbody>
-      <tr><td><span class="play-badge fresh">1</span> Fresh Breakout</td><td><code>fresh</code></td><td>Recent option ST flip close in time to EMA crossover</td><td>CALL or PUT</td><td>Required</td></tr>
-      <tr><td><span class="play-badge reversal">2</span> Reversal</td><td><code>reversal</code></td><td>Flip, crossover and recovery through EMA20, or optional stock ST rejection</td><td>CALL or PUT</td><td>Required</td></tr>
-      <tr><td><span class="play-badge continuation">3</span> Continuation</td><td><code>continuation</code></td><td>Older flip followed by EMA20 pullback and breakout</td><td>CALL or PUT</td><td>Required</td></tr>
-      <tr><td><span class="play-badge wick">4</span> Whack-a-Mole</td><td><code>wick</code></td><td>M5 stock upper wick followed by M1 breakdown</td><td>PUT only</td><td>Exempt</td></tr>
-      <tr><td><span class="play-badge orb">5</span> Opening range breakout</td><td><code>orb</code></td><td>Confirmed stock retest or continuation outside the opening range</td><td>CALL or PUT</td><td>Required</td></tr>
-    </tbody>
-  </table>
-  <p>The ADX threshold defaults to 20. Setting it to zero disables the filter. ORB alerts and Option Vol ST alerts have independent rules. An alert or a chart indicator alone does not establish order eligibility.</p>
+    <!-- Step 1: Underlying -->
+    <div class="step active open" id="step1">
+      <div class="step-header" onclick="toggleStep('step1')">
+        <div class="step-num">01</div>
+        <span class="step-label">Underlying</span>
+        <span class="step-sub">Stock direction, EMA600 &amp; ADX</span>
+      </div>
+      <div class="step-body">
 
-  <h2>How to trace a missed entry</h2>
-  <ol>
-    <li>Check session eligibility, available history and the selected expiry. The engine evaluates completed bars once per minute. A missing latest bar can rule out a symbol before its strategy is evaluated.</li>
-    <li>Check the stock side and, if enabled, the opening range. A stock rejection here can prevent the scanner from requesting option bars.</li>
-    <li>Check the exact contract, recent volume, option ST and EMA rules. For both directions the purchased <strong>option premium</strong> must show bullish momentum.</li>
-    <li>Check the setup classification, enabled plays, ADX and re-entry rules. A label alone does not guarantee an executable plan.</li>
-    <li>Check the stop, optional stock levels, price, affordability, exposure, slot availability and session halts. The engine can report a signal before the final order checks. A submitted limit can also expire unfilled.</li>
-  </ol>
+        <!-- Setup tabs -->
+        <div class="setup-tabs">
+          <button class="setup-tab active" onclick="setSetup('fresh')"><span class="badge badge-fresh">1</span> Fresh</button>
+          <button class="setup-tab" onclick="setSetup('reversal')"><span class="badge badge-reversal">2</span> Reversal</button>
+          <button class="setup-tab" onclick="setSetup('continuation')"><span class="badge badge-continuation">3</span> Continuation</button>
+          <button class="setup-tab" onclick="setSetup('wick')"><span class="badge badge-wick">4</span> Whack-a-Mole</button>
+          <button class="setup-tab" onclick="setSetup('orb')"><span class="badge badge-orb">5</span> ORB</button>
+        </div>
 
-  <h3>Stock direction</h3>
-  <ul>
-    <li>Require at least 600 ordered M1 stock bars through the last completed minute. The stock series includes extended hours. Above M1 EMA600 favors a CALL, below favors a PUT. Equality supplies no normal direction.</li>
-    <li>An established side can qualify without a fresh breakout if observed history stays on that side continuously back to before 04:00. A missing observation or a side change prevents this shortcut.</li>
-    <li>After a side change, the engine looks for a complete directional 15-minute candle that moved from the opposite side or equality before the interval to the intended EMA600 side at its close. A later M5 close must exceed its high for CALLs or fall below its low for PUTs, within 30 minutes. The reference must remain valid. A wick across the boundary is insufficient.</li>
-    <li>The last completed M15 stock EMA9 must be above EMA20 for CALLs or below it for PUTs. At least 20 M15 bars and the latest completed quarter are required.</li>
-    <li>For the ADX filter the engine builds complete M5 buckets from stock M1 data and uses ADX(14). A missing current bucket or unavailable ADX blocks the applicable plays. There is no separate rising-ADX requirement here.</li>
-    <li>Play 4 has a specific bearish exception described below. A green option ST at the market open never bypasses these stock checks.</li>
-  </ul>
+        <!-- Fresh / Reversal / Continuation share the same stock checks -->
+        <div class="setup-panel active" id="panel-fresh">
+          <div class="stock-note" id="stock-note-fresh">
+            <strong>EMA600 direction required.</strong> At least 600 ordered M1 stock bars through the last completed minute (extended hours included).
+            <span class="call-text"> Above EMA600 favors a <strong style="color:var(--call)">CALL</strong>.</span>
+            <span class="put-text" style="display:none"> Below EMA600 favors a <strong style="color:var(--put)">PUT</strong>.</span>
+            Equal EMAs supply no direction and block this setup.
+          </div>
+          <div class="checklist">
+            <div class="check-item">
+              <div class="check-icon">📐</div>
+              <div>
+                <div class="check-title">EMA600 side</div>
+                <div class="check-desc">An established side since before 04:00 with no break in observed direction needs no new breakout. Otherwise a confirmed directional 15-minute candle crossing EMA600 is required, followed by an M5 close beyond that candle's high (CALL) or low (PUT) within 30 minutes.</div>
+              </div>
+            </div>
+            <div class="check-item">
+              <div class="check-icon">📊</div>
+              <div>
+                <div class="check-title">M15 EMA9 / EMA20 alignment</div>
+                <div class="check-desc call-text">EMA9 must be above EMA20 on the last completed M15 bar. At least 20 M15 bars required.</div>
+                <div class="check-desc put-text" style="display:none">EMA9 must be below EMA20 on the last completed M15 bar. At least 20 M15 bars required.</div>
+              </div>
+            </div>
+            <div class="check-item">
+              <div class="check-icon">📈</div>
+              <div>
+                <div class="check-title">M5 ADX(14) ≥ 20</div>
+                <div class="check-desc">Built from M1 stock data into complete M5 buckets. A missing current bucket or unavailable ADX blocks Fresh, Reversal and Continuation. No separate rising-ADX requirement.</div>
+              </div>
+            </div>
+          </div>
+        </div>
 
-  <h3>Contract and shared option gates</h3>
-  <p>The current roots are SPY, QQQ, IWM, SPCX, TSLA and NVDA. Each position is one long contract. The engine selects the nearest listed strike on the requested side, choosing the higher strike on a tie. From ATM it walks higher strikes for CALLs and lower strikes for PUTs.</p>
-  <table>
-    <thead><tr><th>Check</th><th>Guarded journal rule</th></tr></thead>
-    <tbody>
-      <tr><td>Expiry</td><td>Prefer a listed same-day expiry before rollover. SPCX, TSLA and NVDA may use the next calendar day when today's expiry is unavailable. At rollover use the next listed expiry.</td></tr>
-      <tr><td>Price and depth</td><td>ATM plus up to 2 OTM strikes per side. Premium from $0.20 through $2.00 inclusive. Offline replay exceptions appear below.</td></tr>
-      <tr><td>History</td><td>At least 61 completed option M1 bars. The latest 15 must be consecutive. Missing minutes stay missing.</td></tr>
-      <tr><td>Liquidity</td><td>At least 12 active bars and 100 contracts over the latest 15 minutes. Latest volume must be at least 10 and strictly greater than the 15-bar average times the relative-volume multiplier, currently 1.</td></tr>
-      <tr><td>Entry ST(7,3)</td><td>Latest two bars UP, latest line strictly higher than the prior line. Current close strictly above the latest flip candle high.</td></tr>
-      <tr><td>EMA</td><td>EMA9 has crossed above EMA20 and remains above it. EMA20 is rising. Both latest closes exceed their own EMA20.</td></tr>
-      <tr><td>Price limit</td><td>Usually the signal close. With EMA20 pricing enabled use the first whole cent strictly above EMA20. Skip if that would exceed the close. The limit must clear the entry ST line.</td></tr>
-      <tr><td>Stop reference</td><td>A positive-volume UP option ST(7,2) line must be available below the entry limit. Buffered stop must be positive.</td></tr>
-    </tbody>
-  </table>
-  <p>The flip search can reach pre-market history. There is no unconditional reset of option ST at 09:30. The current evaluator has no general oversized-candle or opening-price-gap exclusion.</p>
+        <div class="setup-panel" id="panel-reversal">
+          <div class="stock-note">Same stock direction, M15 EMA alignment and ADX checks as Fresh. Additionally, with stock ST entry checks enabled, a newly confirmed favorable rejection on the underlying can independently assign the Reversal label.</div>
+          <div class="checklist">
+            <div class="check-item"><div class="check-icon">📐</div><div><div class="check-title">EMA600 + M15 EMA9/20 + ADX ≥ 20</div><div class="check-desc">Identical to Fresh Breakout. See tab 1.</div></div></div>
+            <div class="check-item"><div class="check-icon">🔄</div><div><div class="check-title">Optional stock ST rejection (when enabled)</div><div class="check-desc">A non-flipping source candle tests the previous band and closes away in the favorable direction. Wick ≥ body, or a qualifying repeat test of the same band within 5 prior bars with a break of the prior reaction extreme.</div></div></div>
+          </div>
+        </div>
 
-  <h2>Classification and priority</h2>
-  <p>Age is elapsed time from the option ST flip to the signal bar. Separation is the absolute time between the flip and the latest upward option EMA9/20 crossover. The crossover may precede or follow the flip.</p>
-  <p>The ordinary classifier checks <strong>Wick → Reversal → Fresh → Continuation</strong>. For non-Wick candidates, an enabled qualifying ORB supersedes the ordinary label. Otherwise an enabled stock ST rejection can assign Reversal. The engine checks the resulting label against enabled setups. Disabling a higher-priority label does not automatically select the next ordinary label.</p>
+        <div class="setup-panel" id="panel-continuation">
+          <div class="stock-note">Same stock direction, M15 EMA alignment and ADX checks as Fresh. No additional stock-specific rule.</div>
+          <div class="checklist">
+            <div class="check-item"><div class="check-icon">📐</div><div><div class="check-title">EMA600 + M15 EMA9/20 + ADX ≥ 20</div><div class="check-desc">Identical to Fresh Breakout. See tab 1.</div></div></div>
+          </div>
+        </div>
 
-  <div class="section">
-    <h3><span class="play-badge fresh">1</span> Fresh Breakout</h3>
-    <ul>
-      <li>Flip age is greater than zero and at most 3 minutes. Separation is at most 3 minutes.</li>
-      <li>Reversal wins when its conditions also hold. A flip candle cannot be its own breakout.</li>
-      <li>With <code>fresh-stock-stop</code> enabled, freeze the underlying M1 candle at the option flip timestamp. A subsequent completed positive-volume stock close strictly below its low exits a CALL. A close strictly above its high exits a PUT. The triggering bar must end after submission. A touch alone does not count.</li>
-    </ul>
+        <div class="setup-panel" id="panel-wick">
+          <div class="stock-note"><strong>Stock direction checks are exempt.</strong> This setup uses a bearish stock wick pattern directly — no EMA600, M15 EMA or ADX requirement. PUT only.</div>
+          <div class="checklist">
+            <div class="check-item">
+              <div class="check-icon">🕯️</div>
+              <div>
+                <div class="check-title">M5 upper wick rejection</div>
+                <div class="check-desc">Resistance = highest high of preceding 50 M1 bars. The completed M5 candle must pierce resistance, close below it but above EMA600, with a red or flat body. Upper wick ≥ 2× body and ≥ ½ candle range.</div>
+              </div>
+            </div>
+            <div class="check-item">
+              <div class="check-icon">📉</div>
+              <div>
+                <div class="check-title">M1 breakdown within 3 bars</div>
+                <div class="check-desc">A close must break strictly below the M5 low within the next 3 M1 bars. No intervening high may exceed the rejection high. Continuous history required for the entire window.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="setup-panel" id="panel-orb">
+          <div class="stock-note"><strong>Opening range gate.</strong> Enabling Play 5 activates the global range restriction for all setups. The restriction can run with Play 5 disabled.</div>
+          <div class="checklist">
+            <div class="check-item">
+              <div class="check-icon">🏁</div>
+              <div>
+                <div class="check-title">Build the opening range</div>
+                <div class="check-desc">ORH and ORL from 09:30–09:34 M1 underlying candles. Missing or zero-volume minutes invalidate the check. Require a strict close above ORH (CALL) or below ORL (PUT). Inside or on boundary blocks entries.</div>
+              </div>
+            </div>
+            <div class="check-item">
+              <div class="check-icon">✅</div>
+              <div>
+                <div class="check-title">Confirmation</div>
+                <div class="check-desc">Defaults to M1 confirmation. Range configurable 1–60 min, confirmation 1–30 min (must divide range). First outside close establishes a leg. A close inside re-arms the leg. A completed ORB trade consumes that leg across strikes. Earliest outside close with 5-min range: 09:36. Earliest Play 5 confirmation: 09:37.</div>
+              </div>
+            </div>
+            <div class="check-item">
+              <div class="check-icon">📐</div>
+              <div>
+                <div class="check-title">EMA600 + M15 EMA9/20 + ADX ≥ 20</div>
+                <div class="check-desc">Stock direction checks still apply for ORB. Same rules as Fresh Breakout.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Step 2: Option premium -->
+    <div class="step" id="step2">
+      <div class="step-header" onclick="toggleStep('step2')">
+        <div class="step-num">02</div>
+        <span class="step-label">Option premium</span>
+        <span class="step-sub">Rising Supertrend, EMA confirmation and volume</span>
+      </div>
+      <div class="step-body">
+        <div class="checklist" style="padding-top:1rem">
+          <div class="check-item">
+            <div class="check-icon">🟢</div>
+            <div>
+              <div class="check-title">Supertrend (7,3) · M1 · last 2 bars UP and rising</div>
+              <div class="check-desc">Latest two completed bars must both be UP. The latest ST line must be strictly higher than the prior. The latest close must exceed the high of the candle that flipped green. Flip search reaches pre-market history.</div>
+            </div>
+          </div>
+          <div class="check-item">
+            <div class="check-icon">📊</div>
+            <div>
+              <div class="check-title">EMA9 crossed above EMA20 and both rising</div>
+              <div class="check-desc">A bullish EMA9/20 cross must exist and remain. EMA20 is rising. The last two closes must each be above their own EMA20. Default limit is the signal close. With EMA20 pricing on: first whole cent above EMA20, skipped if it exceeds the close.</div>
+            </div>
+          </div>
+          <div class="check-item">
+            <div class="check-icon">📦</div>
+            <div>
+              <div class="check-title">Volume · last 15 consecutive M1 bars</div>
+              <div class="check-desc">At least 12 active bars (non-zero volume) and 100 contracts total. Latest bar ≥ 10 contracts and strictly above the 15-bar average × relative-volume multiplier (default 1×).</div>
+            </div>
+          </div>
+          <div class="check-item">
+            <div class="check-icon">🛡️</div>
+            <div>
+              <div class="check-title">Setup classification</div>
+              <div class="check-desc">Priority: <strong>Wick → Reversal → Fresh → Continuation</strong>. An enabled qualifying ORB supersedes for non-Wick. An enabled stock ST rejection can assign Reversal. Disabling a higher-priority label does not auto-select the next.
+              <br><br>
+              <span class="badge badge-fresh">Fresh</span> Age ≤ 3 min · separation ≤ 3 min · Reversal wins if its conditions also hold.<br>
+              <span class="badge badge-reversal">Reversal</span> Age ≤ 15 min · separation ≤ 5 min · close 2 bars back ≤ EMA20.<br>
+              <span class="badge badge-continuation">Continuation</span> Age ≥ 5 min · close > prior high · pullback bar (low ≤ EMA20) in bars 2–5 back.<br>
+              <span class="badge badge-wick">Wick</span> Stock M5 upper-wick rejection + M1 breakdown. PUT only.<br>
+              <span class="badge badge-orb">ORB</span> Confirmed close outside opening range on the confirmed timeframe.
+              </div>
+            </div>
+          </div>
+          <div class="check-item">
+            <div class="check-icon">📋</div>
+            <div>
+              <div class="check-title">Contract eligibility</div>
+              <div class="check-desc">Roots: SPY, QQQ, IWM, SPCX, TSLA, NVDA. Same-day expiry preferred; SPCX/TSLA/NVDA may use next calendar day. At rollover (14:30) switch to next listed expiry. ATM + up to 2 OTM strikes. Premium $0.20–$2.00. At least 61 completed M1 option bars; latest 15 consecutive.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 3: Order checks -->
+    <div class="step" id="step3">
+      <div class="step-header" onclick="toggleStep('step3')">
+        <div class="step-num">03</div>
+        <span class="step-label">Order checks</span>
+        <span class="step-sub">Stop bracket, price, cash, risk limits</span>
+      </div>
+      <div class="step-body" style="padding-top:1rem">
+
+        <h3>Stop &amp; target calculator</h3>
+        <div class="calc-box">
+          <div class="calc-row">
+            <div class="calc-field">
+              <label>Entry limit ($)</label>
+              <input type="number" id="entry-input" value="1.50" step="0.01" min="0.20" max="2.00" oninput="calcStop()">
+            </div>
+            <div class="calc-field">
+              <label>ST(7,2) line ($)</label>
+              <input type="number" id="st-input" value="1.20" step="0.01" min="0.01" oninput="calcStop()">
+            </div>
+          </div>
+          <div class="calc-results" id="calc-results"></div>
+        </div>
+
+        <h3>Progressive protection</h3>
+        <table class="protect-table">
+          <thead><tr><th>Gain from entry</th><th>Stop floor raised to</th></tr></thead>
+          <tbody>
+            <tr><td>Initial</td><td>ST(7,2) × 0.95, rounded down to cents</td></tr>
+            <tr><td id="p1-gain">+20%</td><td id="p1-lock">Entry (breakeven)</td></tr>
+            <tr><td id="p2-gain">+30%</td><td id="p2-lock">Entry +10%</td></tr>
+            <tr><td id="p3-gain">+40%</td><td id="p3-lock">Entry +20%</td></tr>
+          </tbody>
+        </table>
+        <p style="font-size:.78rem;color:var(--muted);margin-bottom:1rem">The higher of the existing stop, buffered ST line and earned floor applies. Target is entry × 1.50 rounded up to a cent. Never lower the stop.</p>
+
+        <h3>Session timeline</h3>
+        <div class="timeline">
+          <div class="tl-item highlight"><div class="tl-time">09:30 AM</div><div class="tl-desc">Entries begin. Same-day expiry preferred.</div></div>
+          <div class="tl-item"><div class="tl-time">02:30 PM</div><div class="tl-desc">Expiry roll — switch new entries to next listed expiry.</div></div>
+          <div class="tl-item"><div class="tl-time">03:45 PM</div><div class="tl-desc">Entry cutoff — stop new entries, request pending cancellations.</div></div>
+          <div class="tl-item highlight"><div class="tl-time">03:50 PM</div><div class="tl-desc">Liquidation — initiate exits for remaining positions.</div><div class="tl-note">On half-days: 11:30 / 12:45 / 12:50 PM.</div></div>
+        </div>
+
+        <h3>Execution filters</h3>
+        <div class="info-grid">
+          <div class="info-card">
+            <div class="info-card-label">Max simultaneous positions</div>
+            <div class="info-card-value">3</div>
+            <div class="info-card-sub">One per underlying. Highest 15m option volume gets priority.</div>
+          </div>
+          <div class="info-card">
+            <div class="info-card-label">Entry timeout</div>
+            <div class="info-card-value">60 seconds</div>
+            <div class="info-card-sub">Unfilled limit receives a cancellation request.</div>
+          </div>
+          <div class="info-card">
+            <div class="info-card-label">Max hold</div>
+            <div class="info-card-value">30 minutes</div>
+            <div class="info-card-sub">From submission, including time awaiting fill.</div>
+          </div>
+          <div class="info-card">
+            <div class="info-card-label">Daily profit halt</div>
+            <div class="info-card-value">$250</div>
+            <div class="info-card-sub">Halts new entries. Existing positions keep their exits.</div>
+          </div>
+          <div class="info-card">
+            <div class="info-card-label">Daily drawdown halt</div>
+            <div class="info-card-value">$100</div>
+            <div class="info-card-sub">From peak sampled equity (realized + open). Blocks entries, initiates exits.</div>
+          </div>
+          <div class="info-card">
+            <div class="info-card-label">Stop gap — skip</div>
+            <div class="info-card-value">&gt; 25%</div>
+            <div class="info-card-sub">(entry − stop) ÷ entry. Signal skipped entirely.</div>
+          </div>
+          <div class="info-card">
+            <div class="info-card-label">Stop gap — wait</div>
+            <div class="info-card-value">20–25%</div>
+            <div class="info-card-sub">Wait for a qualifying lower premium. No resting order placed.</div>
+          </div>
+        </div>
+
+        <h3>Re-entry rules</h3>
+        <div class="checklist">
+          <div class="check-item"><div class="check-icon">🔁</div><div><div class="check-title">Same contract, same flip</div><div class="check-desc">Repeated completed signal keys are blocked. A Reversal suppresses Fresh on the same contract and flip. After a broker stop the same contract needs a new green flip.</div></div></div>
+          <div class="check-item"><div class="check-icon">🛑</div><div><div class="check-title">Fresh stock stop re-entry</div><div class="check-desc">After a Fresh stock stop, only an independent Reversal bar fully qualifying after the exit can reuse that flip.</div></div></div>
+          <div class="check-item"><div class="check-icon">↔️</div><div><div class="check-title">Cross-strike rule (when enabled)</div><div class="check-desc">Requires a new option flip after a losing stop or stock stop for Fresh, Continuation and ORB on the same underlying and side. Reversal and Wick retain contract-specific checks.</div></div></div>
+        </div>
+
+      </div>
+    </div>
+
+  </div><!-- /steps -->
+
+  <!-- Footer -->
+  <div class="footer">
+    <span>Strategy snapshot · Educational use only · No account connection or order controls.</span>
+    <span>
+      <a href="src/main/java/com/trading/option/execution/SetupEvaluator.java">SetupEvaluator</a> ·
+      <a href="src/main/java/com/trading/option/execution/OptionSignals.java">OptionSignals</a> ·
+      <a href="src/main/java/com/trading/option/execution/OptionEngine.java">OptionEngine</a> ·
+      <a href="src/main/java/com/trading/option/execution/OptionLimits.java">OptionLimits</a>
+    </span>
   </div>
 
-  <div class="section">
-    <h3><span class="play-badge reversal">2</span> Reversal</h3>
-    <ul>
-      <li>Flip age is greater than zero and at most 15 minutes. Separation is at most 5 minutes.</li>
-      <li>The option close two bars before the signal was at or below its EMA20. The shared rules require the following two closes above their respective EMA20.</li>
-      <li>With stock ST entry checks enabled, a newly confirmed favorable rejection can independently assign this label after shared option checks. The stock direction, liquidity, ADX and risk gates still apply.</li>
-    </ul>
-  </div>
+</div><!-- /container -->
 
-  <div class="section">
-    <h3><span class="play-badge continuation">3</span> Continuation</h3>
-    <ul>
-      <li>Flip age is at least 5 minutes. Current option close strictly exceeds the previous candle high.</li>
-      <li>Inspect only bars 2 through 5 back, at or after both flip and crossover. At least one must have a low at or below its EMA20 and a high strictly below the current close.</li>
-      <li>An older green ST without this pullback and breakout is insufficient.</li>
-    </ul>
-  </div>
+<script>
+let currentDir = 'call';
+let currentSetup = 'fresh';
 
-  <div class="section">
-    <h3><span class="play-badge wick">4</span> Whack-a-Mole</h3>
-    <p>This PUT setup looks for a rejection on the <strong>stock</strong>. Resistance is the highest high of the preceding 50 M1 bars. The completed M5 candle must pierce resistance, close below it but above EMA600, and have a red or flat body. Its upper wick must be at least twice the body and at least half the candle range.</p>
-    <p>Within the next three M1 bars a close must break below the M5 low. No intervening high may exceed the rejection high. The evaluator requires continuous history for this window. This path can buy a PUT above stock EMA600 and bypasses normal breakout, M15 direction and ADX checks. The option gates, enabled range and ST filters, and portfolio checks still apply.</p>
-  </div>
+function setDir(dir) {
+  currentDir = dir;
+  document.getElementById('btn-call').className = 'dir-btn' + (dir==='call' ? ' active-call' : '');
+  document.getElementById('btn-put').className  = 'dir-btn' + (dir==='put'  ? ' active-put'  : '');
+  document.querySelectorAll('.call-text').forEach(el => el.style.display = dir==='call' ? '' : 'none');
+  document.querySelectorAll('.put-text').forEach(el  => el.style.display = dir==='put'  ? '' : 'none');
+}
 
-  <div class="section">
-    <h3><span class="play-badge orb">5</span> Opening range breakout · optional</h3>
-    <p>Enabling Play 5 also activates the global range restriction. The restriction can run independently with Play 5 disabled. It covers all plays and application preview and manual entry requests. Existing positions continue to be managed.</p>
-    <ol>
-      <li>Build ORH and ORL from the underlying's 09:30–09:34 M1 candles by default. Missing or zero-volume session minutes invalidate the range check. Require a strict close above ORH for CALLs or below ORL for PUTs. Inside or on either boundary blocks entries.</li>
-      <li>Confirmation defaults to M1. The range is configurable from 1–60 minutes and confirmation from 1–30 minutes. Confirmation must divide the range. Option checks remain M1.</li>
-      <li>The first outside close establishes a leg. A later directional candle may retest the boundary and close back outside. Alternatively, the very next directional candle can close beyond the first breakout candle's high or low. With 5/1 settings the earliest outside close is 09:36 and the earliest Play 5 confirmation is 09:37.</li>
-      <li>A close inside re-arms the leg. A completed ORB trade consumes that leg across strikes. Other plays still need their own confirmation when outside the range.</li>
-    </ol>
-  </div>
+function toggleStep(id) {
+  const el = document.getElementById(id);
+  el.classList.toggle('open');
+  el.classList.toggle('active', el.classList.contains('open'));
+}
 
-  <h2>Optional stock Supertrend controls</h2>
-  <p>Stock ST(7,3) uses completed source candles. Default frames are M1, M5, M15, M30 and M60. Include M1 and choose divisors of 60. Missing required history blocks level-dependent entries.</p>
-  <ul>
-    <li><strong>Entry room.</strong> M1 ST must support the intended direction. Each opposing level must be ahead of price with room of at least 1.5 times the distance from stock price to M1 ST. This ratio uses stock prices. Contract risk uses the separate option stop.</li>
-    <li><strong>Confirmation.</strong> Freeze the pre-flip band. A close on its own timeframe must clear it. Continuation and ORB also need M1 ST beyond relevant broken bands. ORB additionally checks the range boundary. A price breakout can therefore wait while M1 ST lags.</li>
-    <li><strong>Rejection.</strong> A non-flipping source candle tests the previous band and closes away in the favorable direction. Require a wick at least as large as the body or a qualifying repeat test of the same band within five prior bars and a break of the prior reaction extreme.</li>
-    <li><strong>Exits.</strong> The independent ST exit switch can close a profitable position on a newly confirmed adverse rejection. If room or continuation confirmation fails, it can raise the protective floor to entry. Existing tighter protection remains. Missing stock levels leave ordinary bracket management in place.</li>
-  </ul>
+function setSetup(setup) {
+  currentSetup = setup;
+  document.querySelectorAll('.setup-tab').forEach((btn, i) => {
+    const names = ['fresh','reversal','continuation','wick','orb'];
+    btn.classList.toggle('active', names[i] === setup);
+  });
+  document.querySelectorAll('.setup-panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-' + setup).classList.add('active');
+}
 
-  <h2>Order management and exits</h2>
-  <table>
-    <thead><tr><th>Control</th><th>Current guarded behavior</th></tr></thead>
-    <tbody>
-      <tr><td>Entry window</td><td>09:30 start, 14:30 expiry roll, 15:45 entry cutoff, 15:50 liquidation. Roll, cutoff and liquidation move earlier on shortened sessions.</td></tr>
-      <tr><td>Portfolio</td><td>Up to 3 simultaneous positions, including pending orders. One unresolved ticket per underlying. Candidates rank by recent aggregate option volume, then symbol. Check strategy cash and broker buying power before broker entry.</td></tr>
-      <tr><td>Pending order</td><td>Entry timeout defaults to 60 seconds. A cancellation request is supervised until the outcome is known.</td></tr>
-      <tr><td>Initial stop</td><td>Option ST(7,2) × 0.95, rounded down to cents. The default buffer is 5%.</td></tr>
-      <tr><td>Target</td><td>Entry limit × 1.50, rounded up to cents.</td></tr>
-      <tr><td>Trailing protection</td><td>Raise the stop when the buffered ST line or progressive lock is tighter. At +20%, +30% and +40% premium gains the default locks are entry, +10% and +20% respectively. Never lower the stop.</td></tr>
-      <tr><td>Maximum hold</td><td><code>max-hold-minutes</code> defaults to 30. The guarded lifecycle counts from submission, including time awaiting a fill.</td></tr>
-      <tr><td>Daily profit</td><td>$250 realized gross profit halts new entries and requests pending-entry cancellation. Filled positions retain normal management.</td></tr>
-      <tr><td>Daily drawdown</td><td>A $100 decline from peak sampled strategy equity, including unrealized P&amp;L, latches the session halt. With liquidation enabled, cancel pending entries and supervise exits for all tracked positions. Realized loss can exceed the trigger.</td></tr>
-      <tr><td>Additional limits</td><td>Daily trade count, realized loss and consecutive-loss limits default to 0, which disables those additional halts.</td></tr>
-    </tbody>
-  </table>
+function calcStop() {
+  const entry = parseFloat(document.getElementById('entry-input').value) || 0;
+  const st    = parseFloat(document.getElementById('st-input').value) || 0;
+  const stop  = Math.floor(st * 0.95 * 100) / 100;
+  const target = Math.ceil(entry * 1.50 * 100) / 100;
+  const gap   = entry > 0 ? ((entry - stop) / entry * 100) : 0;
+  const pnlStop   = entry > 0 ? ((stop - entry) / entry * 100) : 0;
+  const pnlTarget = entry > 0 ? ((target - entry) / entry * 100) : 0;
 
-  <div class="note"><strong>Apply gap limits to auto entries is off.</strong> When enabled in guarded mode, compute (entry limit − initial stop) / entry limit. Above 25% skips the signal. Above 20% through 25% waits. Reconsider only on a qualifying green M1 option candle at a lower premium with acceptable distance. No resting pullback order is created. Guarded manual plans retain distance checks. Disabling this filter keeps the protective stop active.</div>
+  let gapColor = 'val-green';
+  let gapNote  = 'Acceptable';
+  if (gap > 25) { gapColor = 'val-red'; gapNote = 'Skip signal'; }
+  else if (gap > 20) { gapColor = 'val-yellow'; gapNote = 'Wait for pullback'; }
 
-  <h3>Re-entry and reconciliation</h3>
-  <ul>
-    <li>Repeated completed signal keys are blocked. A Reversal alert suppresses Fresh on the same option contract and flip. A same-contract option stop requires a later flip. After a Fresh stock stop, only an independent Reversal bar after the exit can reuse that flip.</li>
-    <li>The enabled cross-strike rule requires a new option flip after a losing stop or stock stop for Fresh, Continuation and ORB on the same underlying and side. Reversal and Wick retain contract-specific checks.</li>
-    <li>With ST entry checks enabled, a distinct confirmed break or rejection after a completed trade can re-arm Continuation or Reversal. Stop restrictions still apply.</li>
-    <li>For supervised liquidation, cancel the target first, then the stop, verify the holding and submit a single close. A previously filled exit takes precedence. Optional external-close reconciliation requires verified flat holdings and matching single-contract execution evidence. Ambiguous cases need review.</li>
-  </ul>
+  document.getElementById('calc-results').innerHTML = `
+    <div class="calc-result"><div class="calc-result-label">Initial stop</div><div class="calc-result-value val-red">$${stop.toFixed(2)}</div></div>
+    <div class="calc-result"><div class="calc-result-label">Target</div><div class="calc-result-value val-green">$${target.toFixed(2)}</div></div>
+    <div class="calc-result"><div class="calc-result-label">Stop gap</div><div class="calc-result-value ${gapColor}">${gap.toFixed(1)}% <small style="font-size:.7em;font-weight:400">${gapNote}</small></div></div>
+    <div class="calc-result"><div class="calc-result-label">Max loss</div><div class="calc-result-value val-red">${pnlStop.toFixed(1)}%</div></div>
+    <div class="calc-result"><div class="calc-result-label">Target gain</div><div class="calc-result-value val-green">+${pnlTarget.toFixed(1)}%</div></div>
+  `;
+}
 
-  <h2>Offline paper replay</h2>
-  <p>The archive runner reads startup configuration and the active journal's saved strategy overrides once per run. It uses a new temporary paper ledger. It does not copy positions, prior P&amp;L, credentials, live order permissions or notification delivery. Edits made during replay apply on the next run.</p>
-  <table>
-    <thead><tr><th>Replay exception</th><th>Behavior</th></tr></thead>
-    <tbody>
-      <tr><td>Starting balance</td><td>$500</td></tr>
-      <tr><td>Premium limits</td><td>All affordable positive whole-cent prices are eligible. A guarded run still needs sufficient cash.</td></tr>
-      <tr><td>Strike depth</td><td>ATM plus up to 10 listed OTM strikes per side, limited by archived coverage.</td></tr>
-    </tbody>
-  </table>
-  <p>A broker journal uses guarded behavior. When the source is PAPER, its guardrails switch determines guarded versus research behavior. Research mode can bypass affordability and session limits. Verify the printed policy before comparing results.</p>
-  <p>An explicit expiry restricts replay to that exact contract date for the entire session. No alternative expiry is substituted. Without an explicit expiry the normal journal rollover rules apply. The following example uses <strong>December 18 market data and December 21 contracts only</strong>.</p>
-  <pre><code>ARCHIVE_PAPER_DAY=2026-12-18 ARCHIVE_PAPER_EXPIRY=2026-12-21 \
-  ./gradlew archiveTest --tests '*ArchivePaperTest'</code></pre>
-  <div class="note"><strong>Worked example.</strong> At 09:46 ET the December 21 SPY $719 CALL closed at $3.43 above the 09:44 flip high of $3.21. The EMA crossover was at 09:43. The option qualified as Fresh in isolation. SPY lacked the required confirmed EMA600 direction, so the stock gate blocked the trade. The $2.72 initial stop implied 20.7% distance. With automatic gap checks off, that distance did not block the entry.</div>
-  <p>Read results as simulated gross fills. Missing bars are never interpolated. Chart replay is a separate read-only tool and does not place orders.</p>
-
-  <h2>Source references</h2>
-  <ul>
-    <li><a href="src/main/java/com/trading/option/execution/SetupEvaluator.java">Setup classification</a> and <a href="src/main/java/com/trading/option/execution/OptionSignals.java">stock and contract signals</a></li>
-    <li><a href="src/main/java/com/trading/option/execution/OptionEngine.java">Shared engine</a>, <a href="src/main/java/com/trading/option/execution/StockContext.java">stock levels and ORB</a> and <a href="src/main/java/com/trading/option/execution/EntryGuardrails.java">entry guardrails</a></li>
-    <li><a href="src/main/java/com/trading/option/execution/OptionPlan.java">Stops and pricing</a>, <a href="src/main/java/com/trading/option/execution/OptionLifecycle.java">order lifecycle</a> and <a href="src/main/java/com/trading/option/execution/OptionLedger.java">session ledger</a></li>
-    <li><a href="src/main/java/com/trading/option/execution/JournalSettings.java">Journal settings</a>, <a href="src/main/resources/application.yml">configuration</a> and <a href="src/archiveTest/java/com/trading/option/execution/ReplaySettings.java">replay settings</a></li>
-  </ul>
-
-</div>
+// Init
+setDir('call');
+calcStop();
+</script>
 </body>
 </html>
