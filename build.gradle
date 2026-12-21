@@ -74,9 +74,25 @@ configurations.archiveTestImplementation.extendsFrom configurations.archiveImple
 configurations.archiveTestRuntimeOnly.extendsFrom configurations.testRuntimeOnly
 
 tasks.register('archiveTest', Test) {
+    // An explicit replay reads mutable journal settings and local market history every run.
+    if (providers.environmentVariable('ARCHIVE_PAPER_DAY').isPresent()) {
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf('Local paper journal snapshot') { true }
+    }
     useJUnitPlatform()
     testClassesDirs = sourceSets.archiveTest.output.classesDirs
     classpath = sourceSets.archiveTest.runtimeClasspath
+}
+
+// Bundle the canonical rules into the viewer so its interactive page also works offline.
+tasks.named('processArchiveResources') {
+    def playbook = file('OPTION-SETUPS-PLAYBOOK.md')
+    inputs.file(playbook)
+    filteringCharset = 'UTF-8'
+    filesMatching('playbook.html') {
+        filter { line -> line.contains('@@PLAYBOOK@@') ?
+                line.replace('@@PLAYBOOK@@', playbook.bytes.encodeBase64().toString()) : line }
+    }
 }
 
 tasks.register('installArchive', Sync) {

@@ -12,14 +12,16 @@ import java.time.*;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Explicit local integration check. No Spring context, broker, account settings or live journal. */
+/** Explicit local integration check. Only the isolated paper journal is writable. */
 @EnabledIfEnvironmentVariable(named="ARCHIVE_PAPER_DAY", matches="\\d{4}-\\d{2}-\\d{2}")
 class ArchivePaperTest {
     @TempDir Path dir;
     private final LocalDate date=LocalDate.parse(System.getenv("ARCHIVE_PAPER_DAY"));
+    private final LocalDate requested=Optional.ofNullable(System.getenv("ARCHIVE_PAPER_EXPIRY"))
+            .map(LocalDate::parse).orElse(null);
     private final ZoneId et=ZoneId.of("America/New_York");
     private final Map<String,List<Candle>> history=new HashMap<>();
-    private final Map<String,List<String>> chains=new LinkedHashMap<>();
+    private final Map<String,NavigableMap<LocalDate,List<String>>> chains=new LinkedHashMap<>();
     private final ObjectMapper json=new ObjectMapper();
     private final class SessionClock extends Clock {
         Instant time=date.atTime(9,31,7).atZone(et).toInstant();
@@ -27,31 +29,60 @@ class ArchivePaperTest {
         public Clock withZone(ZoneId zone){assertEquals(et,zone);return this;}
         public Instant instant(){return time;}
     }
-    @Test void compare() throws Exception {
+    private void load(OptionLimits limits) throws Exception {
         try(var db=new HistoryArchive()) {
-            for(String root:OptionLimits.DEFAULT.symbols) {
-                var contracts=db.selection(root,date).stream().filter(c->OptionContract.parse(c).expiry().equals(date)).toList();
-                if(contracts.isEmpty()) continue;
+            for(String root:limits.symbols) {
+                var contracts=new TreeSet<String>();
+                if(requested!=null) {
+                    if(requested.isBefore(date)) throw new IllegalArgumentException("Expiry precedes session");
+                    contracts.addAll(db.selection(root+"@"+requested+"-10",date));
+                    if(contracts.isEmpty()) contracts.addAll(db.replayContracts(root,date,requested));
+                } else {
+                    contracts.addAll(db.selection(root,date));
+                    var next=date.plusDays(1);
+                    while(!OptionEngine.tradingDay(next)) next=next.plusDays(1);
+                    contracts.addAll(db.selection(root+"@"+next+"-10",date));
+                }
+                if(contracts.isEmpty()) {
+                    System.out.println("No archived selection for "+root);
+                    continue;
+                }
                 var stock=db.read(root,"M1",date.minusDays(14),date);
                 var quarters=db.read(root,"M15",date.minusDays(45),date);
-                if(stock.size()<600 || quarters.size()<20) continue;
+                if(stock.size()<600 || quarters.size()<20) {
+                    System.out.println("Insufficient stock history for "+root);
+                    continue;
+                }
                 history.put(root,stock);
                 history.put(root+":M15",quarters);
-                for(var symbol:contracts) history.put(symbol,db.read(symbol,"M1",date.minusDays(14),date));
-                if(contracts.stream().anyMatch(s->!history.get(s).isEmpty())) chains.put(root,contracts);
+                var byExpiry=new TreeMap<LocalDate,List<String>>();
+                for(var symbol:contracts) {
+                    var c=OptionContract.parse(symbol);
+                    assertEquals(root,c.underlying());
+                    assertFalse(c.expiry().isBefore(date));
+                    if(requested!=null) assertEquals(requested,c.expiry());
+                    byExpiry.computeIfAbsent(c.expiry(),k->new ArrayList<>()).add(symbol);
+                    history.put(symbol,db.read(symbol,"M1",date.minusDays(14),date));
+                }
+                if(contracts.stream().anyMatch(s->!history.get(s).isEmpty())) chains.put(root,byExpiry);
+                System.out.println(root+" archived expiries "+byExpiry.keySet());
             }
         }
-        assertTrue(chains.containsKey("SPY"),"Missing archived SPY data");
-        for(String profile:List.of("baseline","range","all")) replay(profile);
+        assertFalse(chains.isEmpty(),"No archived data for journal symbols");
     }
 
-    private void replay(String profile) throws Exception {
+    @Test void replay() throws Exception {
         var timer=new SessionClock();
-        var path=dir.resolve(profile);
+        var path=dir.resolve("journal");
         var engine=new PaperMain(timer,path,null,json,m->true) {
-            @Override boolean listed(String root,LocalDate day){return date.equals(day);}
-            @Override LocalDate nextListed(String root,LocalDate from){return null;}
-            @Override List<String> chain(String root,LocalDate day){return chains.get(root);}
+            @Override LocalDate replayExpiry(){return requested;}
+            @Override boolean listed(String root,LocalDate day){
+                return chains.containsKey(root) && chains.get(root).containsKey(day);
+            }
+            @Override LocalDate nextListed(String root,LocalDate from){
+                return chains.containsKey(root)?chains.get(root).ceilingKey(from):null;
+            }
+            @Override List<String> chain(String root,LocalDate day){return chains.get(root).get(day);}
             @Override List<Candle> quarterHours(String root){return history.get(root+":M15");}
             @Override List<Candle> data(String symbol){
                 var all=history.get(symbol);
@@ -60,40 +91,79 @@ class ArchivePaperTest {
                 return all.subList(Math.max(0,end-1200),end);
             }
         };
-        var settings=new HashMap<>(Map.of("paper-guardrails","true","initial-balance","500","symbols",String.join(",",chains.keySet())));
-        if(!profile.equals("baseline")) settings.putAll(Map.of("range-gate","true","auto-distance","true",
-                "max-positions","1","daily-max-drawdown","30","max-premium","1.50"));
-        if(profile.equals("all")) settings.putAll(Map.of("setups","fresh,reversal,continuation,wick,orb",
-                "st-levels","true","st-exits","true"));
-        engine.rules=OptionEngine.Rules.from(settings::get);
+        ReplaySettings.apply(ReplaySettings.environment(Path.of(".env")),engine);
+        var rules=engine.rules;
+        var limits=rules.limits();
+        load(limits);
+        System.out.printf("Replay symbols=%s setups=%s autoDistance=%s maxOTM=%d range=%s levels=%s exits=%s positions=%d drawdown=%s roll=%s%n",
+                limits.symbols,limits.setups,limits.autoDistance,limits.depth,limits.rangeGate,limits.levels,limits.levelExits,
+                limits.positions,rules.maxDrawdown(),rules.roll());
+        assertEquals(10,limits.depth);
+        assertTrue(OptionPlan.validPremium(new java.math.BigDecimal("0.01"),false,limits));
+        assertTrue(OptionPlan.validPremium(new java.math.BigDecimal("5.00"),false,limits));
         Set<String> signals=new HashSet<>();
         try(var book=new OptionLedger(path,date,json,engine.rules.limits().initial)) {
             var s=book.state;
             s.mode="PAPER";
             var broker=new PaperOptionBroker(s,engine.rules);
-            assertFalse(s.research());
+            assertEquals(!limits.paperGuardrails,s.research());
             assertEquals(500,s.initial.intValueExact());
             var end=date.atTime(engine.closeTime()).atZone(et).toInstant();
             int reservations=0;
+            var counts=new TreeMap<String,Integer>();
+            var seen=new HashMap<Instant,Integer>();
             while(timer.time.isBefore(end)) {
                 engine.cycle(book,broker,true,true,true);
+                if(chains.containsKey("SPY") && engine.lastBar().equals(date.atTime(9,46).atZone(et).toInstant())) {
+                    var expiry=engine.selectedExpiry("SPY",date);
+                    if(expiry!=null && engine.data("SPY").size()>=600)
+                        ReplayTrace.inspect(engine,engine.chain("SPY",expiry));
+                }
+                var rootBars=engine.cache.get("SPY");
+                if(rootBars!=null && rootBars.size()>=600 && !engine.lastBar().isAfter(date.atTime(9,46).atZone(et).toInstant())) {
+                    int direction=OptionSignals.eligibleSide(rootBars,seen);
+                    if(engine.lastBar().equals(date.atTime(9,46).atZone(et).toInstant())) {
+                        var turns=new ArrayList<LocalTime>();
+                        int previous=0;
+                        for(var entry:new TreeMap<>(seen).entrySet()) {
+                            if(previous!=entry.getValue()) turns.add(entry.getKey().atZone(et).toLocalTime());
+                            previous=entry.getValue();
+                        }
+                        System.out.printf("Rolling SPY direction=%d turns=%s callsFetched=%s%n",direction,turns,
+                                engine.cache.keySet().stream().anyMatch(k->k.startsWith("SPY26")));
+                    }
+                }
+                for(var row:engine.cache.entrySet()) {
+                    if(!HistoryArchive.isOption(row.getKey())) continue;
+                    var bars=row.getValue();
+                    var last=engine.lastBar();
+                    String outcome;
+                    if(bars.size()<61 || !bars.get(bars.size()-1).timestamp().equals(last)) outcome="missing";
+                    else outcome=ReplayTrace.firstGate(bars,limits,engine.ema20Entry);
+                    counts.merge(outcome,1,Integer::sum);
+                }
                 for(int i=0;i<4;i++) for(var p:List.copyOf(s.positions.values()))
                     if(p.flatten || !p.cancellations.isEmpty())
                         new OptionLifecycle(book,broker,p).reconcile(timer.time.getEpochSecond(),p.flatten,true,false,()->null);
                 for(var p:s.positions.values()) if(p.submitted==timer.time.getEpochSecond()) reservations++;
+
                 timer.time=timer.time.plusSeconds(60);
             }
-            for(var trade:s.trades) assertTrue(signals.add(trade.signal()));
+            System.out.println("Option bar diagnostics "+counts+" alerts="+s.alerted.size()+" peak="+s.peak+" halted="+s.drawdownHalt);
+            for(var trade:s.trades) {
+                assertTrue(signals.add(trade.signal()));
+                if(requested!=null) assertEquals(requested,OptionContract.parse(trade.ticket().plan().symbol()).expiry());
+            }
             var wins=s.trades.stream().filter(t->t.pnl().signum()>0).toList();
             var grossWins=wins.stream().map(OptionLedger.Trade::pnl).reduce(java.math.BigDecimal.ZERO,java.math.BigDecimal::add);
             var losses=grossWins.subtract(s.realized());
             System.out.printf("winRate=%s profitFactor=%s%n",s.trades.isEmpty()?"n/a":(double)wins.size()/s.trades.size(),
                     losses.signum()==0?"n/a":grossWins.divide(losses,java.math.MathContext.DECIMAL32));
-            System.out.printf("%s %s %s contracts=%d scans=%d gaps=%d reservations=%d trades=%d gross=%s drawdown=%s open=%d%n",
-                    chains.keySet(),date,profile,chains.values().stream().mapToInt(List::size).sum(),s.checks,s.gaps,reservations,s.trades.size(),s.realized(),s.drawdown,s.positions.size());
-            assertTrue(s.checks>0);
+            System.out.printf("%s %s contracts=%d scans=%d gaps=%d reservations=%d trades=%d gross=%s drawdown=%s open=%d%n",
+                    chains.keySet(),date,chains.values().stream().flatMap(m->m.values().stream()).mapToInt(List::size).sum(),s.checks,s.gaps,reservations,s.trades.size(),s.realized(),s.drawdown,s.positions.size());
+            if(!limits.setups.isEmpty()) assertTrue(s.checks>0);
             assertTrue(s.positions.isEmpty());
-            for(var t:s.trades) System.out.println(OptionReport.setup(t.signal())+" "+t.ticket().plan().symbol()+" "+t.reason()+" "+t.pnl());
+            for(var t:s.trades) System.out.println(OptionReport.setup(t.signal())+" "+t.ticket().plan().symbol()+" "+OptionReport.time(t.opened())+" "+OptionReport.time(t.closed())+" "+t.entry()+"->"+t.exit()+" "+t.reason()+" "+t.pnl());
         }
     }
 }

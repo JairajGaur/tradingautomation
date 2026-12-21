@@ -64,7 +64,13 @@ abstract class OptionEngine {
         return chains.computeIfAbsent(root+":"+date,k->chain(root,date));
     }
     boolean listed(String root, LocalDate day) { return day.equals(market.expiry(root,day)); }
+    // Only an offline simulator supplies this. Never override broker expiry selection.
+    LocalDate replayExpiry() { return null; }
     final LocalDate selectedExpiry(String root, LocalDate day) {
+        if(paperUniverse() && replayExpiry()!=null) {
+            var pinned=replayExpiry();
+            return !pinned.isBefore(day) && listed(root,pinned)?pinned:null;
+        }
         if(!unrestricted() && rules.expired(day,clock.instant(),closeTime())) {
             var next=nextListed(root,day.plusDays(1));
             return next!=null && next.isAfter(day) ? next : null;
@@ -236,7 +242,9 @@ abstract class OptionEngine {
     }
 
     private OptionPlan plan(String symbol, BigDecimal limit, String key, OptionLedger.State state) {
-        var c = OptionPlan.contract(symbol, LocalDate.now(clock),paperUniverse(),expired(LocalDate.now(clock)),rules.limits());
+        var today=LocalDate.now(clock);
+        boolean laterReplay=paperUniverse() && replayExpiry()!=null && replayExpiry().isAfter(today);
+        var c = OptionPlan.contract(symbol,today,paperUniverse(),expired(today) || laterReplay,rules.limits());
         var last = lastBar();
         if (expired(c.expiry()))
             throw new IllegalArgumentException("Same-day entry window closed");

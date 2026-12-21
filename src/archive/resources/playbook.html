@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Option setups · Trading Automation</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#132e30;--paper:#f6f5ee;--line:#d5dad0;--jade:#076353;--mint:#9ce7bc;--soft:#536b67;--gold:#ffce7c;--rose:#f99180}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main,header,footer{width:min(1220px,92%);margin:auto}
+a{color:var(--jade);text-underline-offset:4px}
+header,nav,.row,.legend,.toolbar,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+header,footer{min-height:76px;border-bottom:1px solid var(--line);font-weight:600;font-size:14px}
+header a,footer a,nav a{text-decoration:none}a:hover{text-decoration:underline}
+.brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:17px;letter-spacing:-.4px}
+nav{margin-left:auto;gap:26px}.row,footer{justify-content:space-between}
+h1,h2,h3,p{margin:0}h1,h2,h3{line-height:1.08;letter-spacing:-.04em}
+h1{font-size:clamp(40px,5.7vw,76px);font-weight:560;margin:10px 0 12px}
+h2{font-size:clamp(30px,3vw,43px);font-weight:580}
+h3{font-size:22px;margin:24px 0 10px}
+.intro{padding:42px 0 32px}
+.intro p,.note,footer{color:var(--soft)}
+.tag,.number,.legend,.metric strong,.badge,code,output{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
+.tag,.badge{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;font-weight:700}
+.tag{color:var(--jade)}
+.badge{background:#e0e9de;color:var(--jade);padding:7px 11px;border-radius:5px;letter-spacing:.8px}
+button,input{font:inherit;color:inherit}button{border:0;cursor:pointer;background:transparent}
+button:focus-visible,input:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #d9982a;outline-offset:3px}
+#plays{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:16px}
+#plays button{padding:16px 10px;border-radius:9px;border:1px solid #cbd5cb;text-align:left;font-size:15px;font-weight:600;display:flex;align-items:center;gap:10px}
+#plays button:hover{background:#e6eee4}
+#plays [aria-pressed=true]{background:var(--jade);color:white;border-color:var(--jade)}
+#plays [aria-pressed=true]:hover{background:#065748}
+.number{font-size:12px;padding:2px 6px;border-radius:5px;background:#e5e9df;color:var(--jade)}
+[aria-pressed=true] .number{background:#ffffff20;color:#ceffdf}
+.board{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(310px,1fr);border-radius:18px;overflow:hidden;border:1px solid var(--line);background:#fffefa}
+figure{margin:0;background:#102c30;color:white;padding:24px;min-width:0;display:flex;flex-direction:column;justify-content:space-between}
+figure .tag{color:#a6c7bf}.legend{font-size:12px;gap:15px;color:#c1ddd6;margin-top:14px}
+.legend span:before{content:"";display:inline-block;vertical-align:middle;width:17px;border-top:3px solid var(--color);margin-right:6px}
+#chart{width:100%;display:block;margin:10px 0}
+article{padding:30px;align-self:center}
+article h2{margin:10px 0 16px}
+article>p{font-size:16px;color:var(--soft)}
+ol{padding:0;margin:18px 0;list-style:none;counter-reset:item}
+li{position:relative;padding:10px 0 10px 35px;border-top:1px solid #e4e6de;font-size:15px}
+li:before{position:absolute;left:0;top:11px;counter-increment:item;content:counter(item);font:600 12px/23px ui-monospace,monospace;text-align:center;height:23px;width:23px;border-radius:50%;background:#dff3e7;color:#075b46}
+#exception{background:#f5f1e2;padding:13px 16px;font-size:14px;border-radius:8px;color:#5f4d24}
+.toolbar{border-top:1px solid #335358;padding-top:16px;gap:10px;flex-wrap:nowrap}
+.toolbar button{border-radius:7px;padding:6px 11px;background:#28474c;color:#e4fff4;font-weight:600}
+.toolbar button:disabled{opacity:.4;cursor:default}
+.toolbar input{accent-color:var(--mint);min-width:40px;flex:1}
+output{font-size:12px;white-space:nowrap}
+#caption{font-size:14px;color:#c1ddd6;min-height:46px;margin:9px 0 0}
+#caption b{color:var(--mint)}
+.section{margin-top:52px;padding:32px 0 0;border-top:1px solid var(--line);scroll-margin-top:10px}
+.section h2{margin:9px 0 16px}
+.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:24px}
+.flow div{background:#fffefa;padding:20px}.flow b{display:block;margin:10px 0 5px;font-size:18px}
+.flow p,.note{font-size:14px;color:var(--soft)}
+.case{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:center}
+.case p{margin:12px 0}
+.timeline{background:#e5efe8;padding:12px 22px;border-radius:12px}
+.timeline div{display:flex;gap:16px;align-items:baseline;padding:14px 0;border-bottom:1px solid #c5d9cc}
+.timeline div:last-child{border:0}.timeline b{color:var(--jade);font:650 14px ui-monospace,monospace;white-space:nowrap}
+#risk{background:#133438;color:white;padding:30px;border-radius:16px}
+#risk .tag{color:var(--mint)}#risk .note,#risk label{color:#c0d7d3}
+#risk input{background:#23484c;border:1px solid #497174;border-radius:8px;width:100%;padding:10px 12px;color:white;display:block;margin-top:6px;font-size:18px}
+#risk label{font-size:14px}.fields,.metrics{display:grid;gap:16px;grid-template-columns:repeat(4,1fr);margin:24px 0}
+.metric{color:#c0d7d3;font-size:14px}.metric strong{display:block;color:#acface;font-size:clamp(20px,2.2vw,32px)}
+#message{color:var(--gold);font-size:15px}
+#rules details{border-top:1px solid var(--line)}
+summary{cursor:pointer;font-size:18px;font-weight:600;padding:18px 0;color:var(--jade)}
+#rules p{margin:14px 0}#rules details>div{max-width:960px;padding-bottom:22px}
+#rules ol li,#rules ul li{font-size:16px}#rules ul{padding:0;list-style:none}#rules ul li:before{content:"•"}
+.table{overflow:auto}table{border-collapse:collapse;background:#fffefa;width:100%;text-align:left}
+td,th{padding:12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#e1e9df}td:first-child{min-width:130px}
+pre{background:#153336;color:#c1f8d5;overflow:auto;padding:16px;font-size:14px}code{font-size:.92em;overflow-wrap:anywhere}
+footer{margin-top:36px;border-top:1px solid var(--line);border-bottom:0;padding:20px 0}
+@media(max-width:950px){.board,.case{grid-template-columns:1fr}.flow{grid-template-columns:1fr 1fr}#plays{grid-template-columns:repeat(3,1fr)}nav{gap:12px}article{padding:24px}}
+@media(max-width:650px){header{padding:16px 0;gap:12px}nav{margin-left:0;justify-content:space-between;width:100%;font-size:13px}
+.intro{padding:26px 0 20px}.intro .badge{display:none}#plays{grid-template-columns:1fr 1fr;gap:6px}#plays button{padding:10px 6px;font-size:13px;gap:5px}
+#plays button:last-child{grid-column:1 / -1}figure{padding:16px 12px}.legend{font-size:11px;gap:9px}.toolbar{gap:6px}.toolbar button{padding:6px 9px}
+.flow,.metrics,.fields{grid-template-columns:1fr 1fr}.flow div{padding:14px}#risk{padding:20px 16px}.section{margin-top:32px}article{padding:20px}.case{gap:10px}.timeline div{font-size:14px}}
+@media print{body{background:white}header nav,.toolbar,#plays,footer{display:none}*{print-color-adjust:exact}.board,.case,#risk,tr{break-inside:avoid}#rules details>div{display:block}.section{margin-top:16px}}
+</style></head>
+<body><main>
+<header><div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#076353"/><path stroke="#acface" stroke-width="1.6" d="M10 13v16M18 6v18M26 10v17"/><path stroke="#acface" stroke-width="4.5" d="M10 17v8M18 10v10M26 14v8"/></svg>Trading Automation</div>
+<nav><a href="#checks">Entry checks</a><a href="#risk">Risk calculator</a><a href="#rules">Full rules</a><a href="http://127.0.0.1:8765/">History ↗</a></nav></header>
+<section class="intro" id="top"><div class="row"><div class="tag">Strategy reference &nbsp; / &nbsp; Long options</div><span class="badge">Read only · Eastern time</span></div>
+<h1>Option setups playbook</h1><p>Explore five plays, step through the candles and see what can block an entry.</p></section>
+<div id="plays" role="group" aria-label="Choose an illustrated setup"></div>
+<section class="board">
+<figure><div><div class="row"><strong id="instrument"></strong><span class="tag">Illustrative prices</span></div><div id="legend" class="legend"></div></div>
+<svg id="chart" role="img" aria-label="Illustration of the selected setup"></svg>
+<div><div class="toolbar"><button id="back" aria-label="Previous candle">←</button><button id="next" aria-label="Next candle">→</button><input type="range" min="1" id="seek" aria-label="Reveal candles"><output id="counter" for="seek"></output><button id="reset">Restart</button></div>
+<figcaption id="caption" aria-live="polite"></figcaption></div></figure>
+<article aria-live="polite"><div class="tag" id="label"></div><h2 id="name"></h2><p id="description"></p><ol id="steps"></ol><div id="exception"></div></article></section>
+<section id="checks" class="section"><div class="tag">Decision sequence</div><h2>What has to line up?</h2>
+<p class="note">For a CALL the stock generally needs to rise. For a PUT it generally needs to fall. In both cases the purchased option must show bullish momentum.</p>
+<div class="flow">
+<div><span class="tag">01 &nbsp; / &nbsp; Stock</span><b>Confirm the side</b><p>Check M1 EMA600, any required M15 break and M5 confirmation, then M15 EMA9/20. Wick has a PUT exception.</p></div>
+<div><span class="tag">02 &nbsp; / &nbsp; Contract</span><b>Check the premium</b><p>Two UP bars on ST 7/3, rising line, close above the flip high, rising EMA20 and two closes above it. Check volume and EMA9 too.</p></div>
+<div><span class="tag">03 &nbsp; / &nbsp; Setup</span><b>Classify the play</b><p>Check timing, enabled plays, re-entry and stock M5 ADX. The usual threshold is 20. Optional range and ST filters can veto an entry.</p></div>
+<div><span class="tag">04 &nbsp; / &nbsp; Order</span><b>Verify protection</b><p>Require a valid ST 7/2 stop, cash, a free slot and no unresolved exposure. A signal can still end without a fill.</p></div>
+</div></section>
+<section class="section case"><div><div class="tag">Archived example &nbsp; / &nbsp; SPY · Dec 18, 2026</div><h2>Why the $719 call stayed out</h2>
+<p>The December 21 call qualified as Fresh on its own. SPY still lacked a confirmed EMA600 direction, so the scanner stopped at the stock check.</p>
+<p class="note">The $2.72 protective stop was 20.7% below the $3.43 entry reference. Automatic gap limits were off in this replay.</p></div>
+<div class="timeline"><div><b>09:43</b><span>Option EMA9 crossed above EMA20.</span></div><div><b>09:44</b><span>Supertrend flipped UP. The candle high was $3.21.</span></div><div><b>09:46</b><span>Option closed at $3.43 with 268 contracts traded.</span></div><div><b>Blocked</b><span>SPY closed at $718.33, above EMA600, but the required breakout sequence was incomplete.</span></div></div></section>
+<section class="section" id="risk"><div class="tag">One contract &nbsp; / &nbsp; Illustrative calculation</div><h2>Stop and target calculator</h2>
+<p class="note">Adjust the option limit and the ST 7/2 line. These inputs stay on this page. They cannot change the journal.</p>
+<div class="fields"><label>Entry premium ($)<input id="entry" type="number" min=".01" step=".01" value="3.43"></label>
+<label>ST 7/2 line ($)<input id="stop" type="number" min=".01" step="any" value="2.87"></label>
+<label>Buffer (%)<input id="buffer" type="number" min="0" max="99.99" step=".01" value="5"></label>
+<label>Target gain (%)<input id="gain" type="number" min=".01" step=".01" value="50"></label></div>
+<div class="metrics"><div class="metric">Initial stop<strong id="sl"></strong></div><div class="metric">Target<strong id="tp"></strong></div><div class="metric">Risk at stop<strong id="loss"></strong></div><div class="metric">Stop distance<strong id="gap"></strong></div></div>
+<p id="message" aria-live="polite"></p><p class="note">Risk assumes fills at the limit and stop, excluding fees and slippage. Actual losses can be larger.</p></section>
+<section id="rules" class="section"><div class="tag">From the repository playbook</div><h2>Full rules</h2>
+<p class="note">This page is a snapshot. Check the <a href="http://127.0.0.1:8080/options/journal?report=active">active journal ↗</a> for saved overrides. The four standard plays are enabled in the documented configuration. ORB is optional.</p>
+<div id="reference"></div></section>
+<footer><span>Trading Automation &nbsp; / &nbsp; Options</span><a href="#top">Back to setups ↑</a></footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const plays=[
+ {name:'Fresh Breakout',short:'Fresh',key:'fresh',desc:'A recent option Supertrend flip and EMA crossover line up with a close above the flip high.',
+ steps:['Find the UP flip on the option’s M1 chart.','Keep the EMA9/20 crossover within 3 minutes of the flip, in either order.','Within 1–3 minutes of the flip, confirm two UP bars, a rising ST line and a close above the flip high.'],
+ note:'A separate stock stop can use the flip minute’s stock low for CALLs or high for PUTs.',
+ closes:[41,40,37,39,41,40,43,47,52,62,59,72],
+ fast:[46,44,42,41,41,41,42,44,48,52,55,60],slow:[49,48,46,45,44,44,44,45,46,48,49,51],
+ st:[55,54,53,52,52,52,52,52,52,35,40,46],flip:9,level:66,
+ events:[[0,'Watch','Wait for option momentum to turn.'],[8,'EMA cross','EMA9 moves above EMA20.'],[9,'ST flip','The flip candle sets the reference high.'],[10,'Wait','The close is still below the flip high.'],[11,'Breakout','Price closes above the flip high two minutes after the flip.']]},
+ {name:'Reversal',short:'Reversal',key:'reversal',desc:'The option recovers through EMA20 after a recent flip. This label takes priority over Fresh when both qualify.',
+ steps:['Look for an UP flip 1–15 minutes ago.','Require the EMA crossover within 5 minutes of the flip.','Find a close at or below EMA20 two bars back, then two closes above it.'],
+ note:'Optional stock ST rejection can also assign Reversal. Stock direction and the shared option checks still apply.',
+ closes:[52,47,39,41,43,55,58,54,51,44,56,67],
+ fast:[54,51,47,45,44,46,49,50,50,49,51,54],slow:[55,53,51,49,48,48,49,49,49,48,49,51],
+ st:[63,61,57,55,54,32,33,34,35,36,39,43],flip:5,level:59,
+ events:[[0,'Watch','Look for an option ST flip.'],[5,'ST flip','The option turns UP.'],[7,'EMA cross','The faster EMA moves above the slower EMA.'],[9,'Pullback','This close is below EMA20.'],[10,'Recovery','The first candle closes back above EMA20.'],[11,'Reversal','A second close clears EMA20 and the flip high.']]},
+ {name:'Continuation',short:'Continuation',key:'continuation',desc:'An established option uptrend resumes after an EMA20 pullback.',
+ steps:['Wait at least 5 minutes after the option flip.','Look 2–5 bars back for a low at or below EMA20, after or on both the flip and crossover.','Close above the pullback candle high and the previous candle high.'],
+ note:'With stock ST filters enabled, the M1 stock ST must also clear the relevant broken bands.',
+ closes:[33,35,44,49,54,58,62,57,52,58,61,73],
+ fast:[37,36,39,42,45,49,53,54,53,54,56,60],slow:[39,38,38,39,41,44,46,47,48,49,50,53],
+ st:[43,42,24,26,31,34,36,36,36,38,42,47],flip:2,level:65,
+ events:[[0,'Watch','The trend needs time to develop.'],[2,'ST flip','EMA9 moves above EMA20 as ST flips.'],[8,'Pullback','The low touches EMA20.'],[10,'Reference','The prior high sets a second hurdle.'],[11,'Continuation','The close clears both highs, nine minutes after the flip.']]},
+ {name:'Whack-a-Mole',short:'Wick',key:'wick',desc:'A stock wick pierces resistance and closes back below it. A later breakdown can qualify a PUT.',
+ steps:['Take the highest stock high of the previous 50 minutes.','Require a red or flat M5 rejection above EMA600. The upper wick must be at least twice the body and half the full range.','Within the next 3 M1 bars, close below the rejection low without exceeding the rejection high.'],
+ note:'PUT only. The usual stock direction and ADX checks are exempt. The purchased PUT must still pass its option checks.',
+ closes:[48,51,55,53,56,58,54,57,58,54,52,41],level:63,
+ events:[[0,'Stock context','Earlier M5 candles approach resistance.'],[9,'Rejection','The M5 candle closes below resistance with a long upper wick.'],[10,'Wait','Switch to completed M1 candles. The low still holds.'],[11,'Breakdown','A stock close below the rejection low permits a PUT check.']]},
+ {name:'Opening range breakout',short:'ORB',key:'orb',desc:'A confirmed stock break outside the opening range can lead to a continuation or a retest.',
+ steps:['Build the first 5 minutes of the stock session. Inside or on the boundaries, all entries are blocked.','Wait for a completed close above ORH for a CALL or below ORL for a PUT.','Confirm a directional retest or an immediate follow-through close past the first breakout candle’s extreme.'],
+ note:'Optional. Enabling Play 5 activates the range gate for all plays. Confirmation defaults to M1.',
+ closes:[43,49,41,47,45,48,52,60,57,60,59,68],level:56,
+ events:[[0,'Range forming','Wait for the opening minutes to complete.'],[4,'Range set','Mark the opening high and low.'],[7,'First break','The stock closes above the opening high.'],[8,'Wait','The next close does not clear the breakout high.'],[11,'Retest','Price tests the opening high and closes above it. Evaluate the CALL.']]}
+];
+let selected=0;
+function choose(i){
+ selected=i;
+ const p=plays[i];
+ for(const [n,b] of [...$('plays').children].entries())b.setAttribute('aria-pressed',n===i);
+ $('label').textContent='Play 0'+(i+1)+'   /   '+(i===3?'PUT only':i===4?'Optional · CALL example':'CALL or PUT');
+ $('name').textContent=p.name;$('description').textContent=p.desc;
+ $('steps').innerHTML=p.steps.map(t=>'<li>'+t+'</li>').join('');
+ $('exception').textContent=p.note;
+ $('instrument').textContent=i===3?'Stock · M5 to M1':i===4?'Stock · M1':'Option premium · M1';
+ const legend=i<3?[['EMA9','#ffce7c'],['EMA20','#b9b0ff'],['ST 7/3','#91daba']]:
+ i===3?[['Resistance','#ffce7c'],['Rejection low','#f99180']]:[['Opening range','#91daba'],['ORH','#ffce7c']];
+ $('legend').innerHTML=legend.map(([v,c])=>'<span style="--color:'+c+'">'+v+'</span>').join('');
+ $('seek').max=p.closes.length;$('seek').value=p.closes.length;draw();
+}
+function draw(){
+ const p=plays[selected],count=+$('seek').value,end=count-1;
+ const w=Math.max(300,$('chart').clientWidth),h=w<470?272:312;
+ const dx=(w-32)/12,x=i=>16+dx*(i+.5),y=v=>h-28-(v-14)*(h-64)/76;
+ const gold='#ffce7c',mint='#92edc0',red='#ff907f',lilac='#c1b5ff';
+ let shapes='';
+ function line(x1,y1,x2,y2,color,dash='',thick=1){
+  shapes+='<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'" stroke-width="'+thick+'" stroke-dasharray="'+dash+'"/>';
+ }
+ function label(a,b,t,c,anchor='middle'){
+  shapes+='<text x="'+a+'" y="'+b+'" fill="'+c+'" text-anchor="'+anchor+'" font-size="'+(w<470?11:12)+'" font-family="ui-monospace,monospace">'+t+'</text>';
+ }
+ function box(a,b,width,height,c){shapes+='<rect x="'+a+'" y="'+b+'" width="'+width+'" height="'+height+'" rx="2" fill="'+c+'"/>'}
+ for(let i=0;i<6;i++)line(2,25+i*(h-55)/5,w-2,25+i*(h-55)/5,'#27474a','3 5');
+ for(let i=0;i<12;i++){
+  if(i%2===0||w>570)label(x(i),h-6,selected===3?(i<10?'M5':'M1'):(selected===4?'09:':'10:')+String((selected===4?30:0)+i).padStart(2,'0'),'#a7c2be');
+ }
+ box(x(end)-dx*.45,22,dx*.9,h-50,'#1a3d40');
+ const ref=selected===0?'Flip high':selected===1?'Flip high':selected===2?'Prior high':selected===3?'Resistance':'ORH';
+ const start=selected===2?10:selected===4?4:p.flip??0;
+ if(selected===4 && end>=4){
+  box(4,y(56),x(end)+dx*.38-4,y(37)-y(56),'#1c4846');
+  line(4,y(37),x(end)+dx*.4,y(37),mint,'4 4');label(6,y(37)+16,'ORL',mint,'start');
+ }
+ if(end>=start){
+  line(4,y(p.level),x(end)+dx*.4,y(p.level),gold,'5 5',1.4);
+  label(5,y(p.level)-8,ref,gold,'start');
+ }
+ if(selected===3 && end>=9){
+  line(4,y(48),x(end)+dx*.4,y(48),red,'4 4');label(5,y(48)+25,'M5 low',red,'start');
+ }
+ function series(values,color,step=false){
+  for(let i=1;i<count;i++){
+   if(step&&i===p.flip)continue;
+   let col=step&&i<p.flip?red:color;
+   line(x(i-1),y(values[i-1]),x(i),y(step?values[i-1]:values[i]),col,'',2);
+   if(step)line(x(i),y(values[i-1]),x(i),y(values[i]),col,'',2);
+  }
+ }
+ if(p.st)series(p.st,mint,true);
+ for(let i=0;i<count;i++){
+  let c=p.closes[i],o=i?p.closes[i-1]:c-3,hi=Math.max(o,c)+[3,4,2,4][i%4],lo=Math.min(o,c)-[4,2,3,3][i%4];
+  if(i===p.flip)hi=selected===2?48:p.level;
+  if(selected===2&&i===10)hi=65;
+  if(selected===3&&i===9){hi=83;lo=48}
+  if(selected===3&&i===10)lo=50;
+  if(selected===4&&i===1)hi=56;
+  if(selected===4&&i===2)lo=37;
+  if(selected===4&&i===11)lo=55;
+  const color=c>=o?mint:red,bw=dx*.46;
+  line(x(i),y(hi),x(i),y(lo),color,'',1.5);
+  box(x(i)-bw/2,y(Math.max(o,c)),bw,Math.max(2,Math.abs(y(o)-y(c))),color);
+ }
+ if(p.fast){series(p.fast,gold);series(p.slow,lilac)}
+ const points=[[9,66,'ST flip'],[9,56,'Pullback'],[8,59,'EMA test'],[9,83,'M5 wick'],[7,64,'Break']][selected];
+ if(end>=points[0]){
+  const a=x(points[0]),b=y(points[1])-7;
+  line(a,b,a,25,'#b3cac6','3 3');label(a,16,points[2],'#f5f9f4');
+ }
+ if(end===11){
+  const b=y(p.closes[11]),a=x(11);
+  shapes+='<circle cx="'+a+'" cy="'+b+'" r="5" fill="#102c30" stroke="#fff" stroke-width="2"/>';
+  line(a,b+9,a,h-48,'#e3fff7','3 4');label(w-6,h-34,'Confirm','#e3fff7','end');
+ }
+ $('chart').setAttribute('viewBox','0 0 '+w+' '+h);
+ $('chart').innerHTML=shapes;
+ const [,stage,info]=p.events.filter(e=>e[0]<=end).pop();
+ $('caption').innerHTML='<b>'+stage+'</b> · '+info;
+ $('chart').setAttribute('aria-label',p.name+'. '+info);
+ $('counter').textContent=count+' / 12';
+ $('back').disabled=count===1;$('next').disabled=count===12;
+}
+plays.forEach((p,i)=>{
+ let b=document.createElement('button');
+ b.innerHTML='<span class="number">0'+(i+1)+'</span>'+p.short;
+ b.onclick=()=>choose(i);$('plays').append(b);
+});
+$('back').onclick=()=>{$('seek').stepDown();draw()};
+$('next').onclick=()=>{$('seek').stepUp();draw()};
+$('reset').onclick=()=>{$('seek').value=1;draw()};
+$('seek').oninput=draw;window.addEventListener('resize',draw);
+choose(0);
+
+function calculate(){
+ const inputs=['entry','stop','buffer','gain'].map($);
+ const [entry,st,buffer,gain]=inputs.map(e=>e.valueAsNumber);
+ const sl=Math.floor(st*(100-buffer)+1e-8),tp=Math.ceil(entry*(100+gain)-1e-8);
+ const cost=Math.round(entry*100),loss=cost-sl,gap=loss*100/cost;
+ const valid=inputs.every(e=>e.value!==''&&e.checkValidity()) && st<entry && sl>0;
+ const results=['$'+(sl/100).toFixed(2),'$'+(tp/100).toFixed(2),'$'+loss.toFixed(2),gap.toFixed(2)+'%'];
+ ['sl','tp','loss','gap'].forEach((id,i)=>$(id).textContent=valid?results[i]:'—');
+ $('message').textContent=valid?'If automatic gap checks were on at 20% / 25% thresholds, this distance would '+
+ (gap>25?'skip the signal.':gap>20?'require a pullback.':'pass the distance check.'):'Enter a positive limit and a lower ST line with a positive buffered stop.';
+}
+$('risk').addEventListener('input',calculate);calculate();
+
+// The build embeds the same Markdown as the repository. Render its limited syntax offline.
+const md=new TextDecoder().decode(Uint8Array.from(atob('@@PLAYBOOK@@'),c=>c.charCodeAt(0)));
+function escapeText(s){
+ return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+}
+function inline(s){
+ return escapeText(s).replace(/\x60([^\x60]+)\x60/g,'<code>$1</code>')
+  .replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')
+  .replace(/\[([^\]]+)\]\((src\/[^)]+|https?:\/\/[^)]+)\)/g,(_,title,url)=>{
+   const base='https://github.com/JairajGaur/tradingautomation/blob/codex/whipsaw-1.0.2/';
+   return '<a href="'+(url.startsWith('src/')?base:'')+url+'">'+title+'</a>';
+  });
+}
+function render(lines){
+ let html='';
+ while(lines.length){
+  const line=lines.shift();
+  if(!line.trim())continue;
+  if(line.startsWith('### '))html+='<h3>'+inline(line.slice(4))+'</h3>';
+  else if(line.startsWith('\x60\x60\x60')){
+   const block=[];
+   while(lines.length&&!lines[0].startsWith('\x60\x60\x60'))block.push(lines.shift());
+   lines.shift();
+   html+='<pre>'+escapeText(block.join('\n'))+'</pre>';
+  }else if(line.startsWith('|')){
+   const row=(s,tag)=>'<tr>'+s.trim().slice(1,-1).split('|').map(cell=>'<'+tag+'>'+inline(cell.trim())+'</'+tag+'>').join('')+'</tr>';
+   html+='<div class="table"><table><thead>'+row(line,'th')+'</thead><tbody>';
+   lines.shift();
+   while(lines[0]?.startsWith('|'))html+=row(lines.shift(),'td');
+   html+='</tbody></table></div>';
+  }else if(/^(-|\d+\.) /.test(line)){
+   const tag=line.startsWith('-')?'ul':'ol',prefix=tag==='ul'?/^- /:/^\d+\. /;
+   html+='<'+tag+'>';
+   lines.unshift(line);
+   while(prefix.test(lines[0]))html+='<li>'+inline(lines.shift().replace(prefix,''))+'</li>';
+   html+='</'+tag+'>';
+  }else html+='<p>'+inline(line)+'</p>';
+ }
+ return html;
+}
+const [intro,...sections]=md.split(/^## /m);
+$('reference').innerHTML=render(intro.split('\n').slice(1))+sections.map(section=>{
+ const [title,...lines]=section.split('\n');
+ return '<details><summary>'+escapeText(title)+'</summary><div>'+render(lines)+'</div></details>';
+}).join('');
+let collapsed=[];
+window.addEventListener('beforeprint',()=>{
+ collapsed=[...document.querySelectorAll('details:not([open])')];
+ collapsed.forEach(d=>d.open=true);
+});
+window.addEventListener('afterprint',()=>collapsed.forEach(d=>d.open=false));
+</script>
+</body>
+</html>

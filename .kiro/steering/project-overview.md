@@ -44,6 +44,8 @@ Webull. Use focused offline tests for routine verification.
   `/api/viewer-cache/{ticker}/{frame}` without fetching or populating the cache.
   Stock history can fall back to DocumentDB. Option history and candle replay use only DocumentDB
   with prior warmup for replay EMA and Supertrend.
+  The read-only `/playbook` page embeds [the setup rules](../../OPTION-SETUPS-PLAYBOOK.md)
+  during `processArchiveResources`. The built `archive/playbook.html` also works offline.
   ETH is a viewer filter for PRE plus ATH. The macOS login agent runs
   `scripts/history_recovery.py` every five minutes and on login, queuing weekdays
   due by 20:20 ET with universe.txt snapshots even if Docker is unavailable.
@@ -157,13 +159,27 @@ change applies to the active engine on the next cycle, including open positions.
   Only tracked exits may be cancelled. Unverified fills and unexpected quantities
   require review. The journal retains the ticket, fill times, order identifiers,
   execution ID if available, duration and gross P&L. No multi-contract support.
-- For an isolated guarded $500 comparison with local DocumentDB, run
-  `ARCHIVE_PAPER_DAY=2026-12-18 ./gradlew archiveTest --tests '*ArchivePaperTest' --rerun`.
-  It uses temporary paper ledgers, no broker or worker, and only archived same-day
-  contracts. No next-expiry entries are inferred. The range and full profiles
-  use one slot, $1.50 maximum premium, automatic stop distance and $30 drawdown.
-  Output appears in the Gradle test results. Record gaps separately from trades.
-  A zero-trade replay cannot validate returns or broker behavior.
+- For an isolated replay with a specific expiry, use
+  `ARCHIVE_PAPER_DAY=2026-12-18 ARCHIVE_PAPER_EXPIRY=2026-12-21 ./gradlew archiveTest --tests '*ArchivePaperTest'`.
+  The day selects candle timestamps. An explicit expiry restricts all trades to
+  that exact OCC date from the open. Missing contracts do not trigger a substitution.
+  Without an expiry, the engine applies its normal eligibility and rollover rules
+  to the nightly selection and available next-session archive.
+- Each run resolves application.yml, local .env and environment settings, then
+  reads the active account and route's saved strategy overrides through JournalSettings.
+  The snapshot is fixed during the run. Replay starts with $500, accepts every
+  affordable positive cent price and scans ATM plus up to 10 listed OTM strikes per
+  side. A broker journal uses its guarded policy. A PAPER journal follows its
+  guardrails switch, including research mode's bypass of affordability and risk checks.
+  No broker calls, live order state, routing permissions or notifications are replayed.
+  Fills go to a new temporary ledger. See the Gradle test output for source policy,
+  expiry coverage, simulated fills, gross results and missing data counts.
+- To prepare the later expiry outside market hours, run `./gradlew installArchive`
+  followed by `java -cp 'build/archive:build/archive/*' com.trading.archive.ReplayHistory 2026-12-18 2026-12-21 SPY QQQ IWM SPCX TSLA NVDA`.
+  This standalone Webull market-data job adds missing M1 bars and stores a separate
+  expiry selection covering the union of ATM plus ten OTM at each regular close.
+  The nightly three-OTM sample remains unchanged. Only the current bar's nearby
+  strikes enter the scan. Missing provider minutes stay absent.
 
 ## Alerts and review
 

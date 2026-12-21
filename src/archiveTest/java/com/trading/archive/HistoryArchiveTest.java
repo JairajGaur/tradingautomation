@@ -10,6 +10,18 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HistoryArchiveTest {
+    @Test void offlinePlaybookIncludesCurrentRules() throws Exception {
+        try (var stream = getClass().getResourceAsStream("/playbook.html")) {
+            assertNotNull(stream);
+            var html = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertFalse(html.contains("@@PLAYBOOK@@"));
+            var encoded = java.util.regex.Pattern.compile("atob\\('([^']+)'\\)").matcher(html);
+            assertTrue(encoded.find());
+            assertArrayEquals(Files.readAllBytes(Path.of("OPTION-SETUPS-PLAYBOOK.md")),
+                    java.util.Base64.getDecoder().decode(encoded.group(1)));
+        }
+    }
+
     private final LocalDate friday = LocalDate.parse("2026-12-18");
     private final Instant open = Instant.parse("2026-12-18T14:30:00Z");
 

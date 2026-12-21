@@ -30,6 +30,20 @@ class OptionHistoryTest {
         assertFalse(HistoryArchive.isOption("SPY"));
     }
 
+    @Test void replayWidensBothSidesAsAtmMovesAndOnlyAddsMissingMinutes() {
+        var at=DAY.atTime(9,30).atZone(StockHistory.ET).toInstant();
+        var first=new Candle("SPY",at,BigDecimal.valueOf(715),BigDecimal.valueOf(715),BigDecimal.valueOf(715),BigDecimal.valueOf(715),10);
+        var next=new Candle("SPY",at.plusSeconds(60),BigDecimal.valueOf(716),BigDecimal.valueOf(716),BigDecimal.valueOf(716),BigDecimal.valueOf(716),10);
+        var chain=new ArrayList<String>();
+        for(var side:OptionContract.Type.values()) for(int i=700;i<=730;i++)
+            chain.add(OptionContract.of("SPY",DAY,side,BigDecimal.valueOf(i),null).occSymbol());
+        var selected=ReplayHistory.ladder("SPY",DAY,chain,List.of(first,next),10);
+        assertEquals(24,selected.size());
+        assertTrue(selected.containsAll(List.of("SPY261218C00726000","SPY261218P00705000")));
+        assertEquals(List.of(next),ReplayHistory.missing("SPY",DAY,DAY,List.of(first),List.of(first,next,next)));
+        assertTrue(ReplayHistory.missing("QQQ",DAY,DAY,List.of(),List.of(first)).isEmpty());
+    }
+
     @Test void missingStrikesAreNotInvented() {
         assertEquals(List.of(SYMBOL),OptionHistory.select("SPY",BigDecimal.valueOf(715),List.of(SYMBOL)));
         assertTrue(OptionHistory.select("SPY",BigDecimal.ONE,List.of()).isEmpty());

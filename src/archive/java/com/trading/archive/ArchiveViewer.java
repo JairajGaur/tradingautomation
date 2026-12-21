@@ -153,9 +153,9 @@ public final class ArchiveViewer {
             x.getResponseHeaders().set("Content-Security-Policy",
                     "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'");
             byte[] body;
-            if (path.equals("/")) {
+            if (path.equals("/") || path.equals("/playbook")) {
                 x.getResponseHeaders().set("Content-Type","text/html; charset=utf-8");
-                try (var in = ArchiveViewer.class.getResourceAsStream("/archive.html")) {
+                try (var in = ArchiveViewer.class.getResourceAsStream(path.equals("/")?"/archive.html":"/playbook.html")) {
                     body = in.readAllBytes();
                 }
             } else {

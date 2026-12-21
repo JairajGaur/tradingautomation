@@ -60,6 +60,11 @@ final class StockHistory {
         if (!allowed(ZonedDateTime.now(ET))) throw new IllegalStateException("Outside archive window");
     }
 
+    List<String> exactChain(String root, LocalDate expiry) throws InterruptedException {
+        pace();
+        return client.listedOptions(root,expiry).orElse(List.of());
+    }
+
     List<String> nearestChain(String root, LocalDate session) throws InterruptedException {
         // Each expiry lookup may walk several pages. Leave headroom between roots.
         Thread.sleep(3500);

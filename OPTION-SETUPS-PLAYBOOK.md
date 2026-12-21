@@ -1,181 +1,155 @@
-# Option Setups Playbook
+# Option setups playbook
 
-The three setups covered by the ADX filter are **Fresh Breakout**, **Reversal**, and **Continuation**.
-All three are long single-leg options (CALL for bullish, PUT for bearish), one contract per trade.
+Use this guide to explain automatic long CALL and PUT decisions in the shared options engine. All times are Eastern. Candle timestamps mark the start of the bar. The 09:46 M1 candle first becomes eligible after 09:47.
 
-The setup label is classified by `src/main/java/com/trading/option/execution/SetupEvaluator.java` and carried in the
-signal key (e.g. `SPY-fresh-<flip-time>`, `SPY-reversal-<flip-time>`). `OptionReport` maps the
-key to the human-readable label shown in Telegram and journal entries.
+[Options journal](http://127.0.0.1:8080/options/journal?report=active) · [Effective policy](http://127.0.0.1:8080/api/options/simulation/policy) · [History and candle replay](http://127.0.0.1:8765/)
 
----
+## Current journal and available plays
 
-## Shared Entry Requirements (all setups)
+The checked policy uses **Fresh, Reversal, Continuation and Wick**. Automatic stop-distance limits, the opening range gate, Play 5 and underlying Supertrend entry and exit checks are off. Saved journal overrides can change these values. Check **Play symbols & guardrails** and the active mode before interpreting any run.
 
-These gates apply before any setup-specific logic runs.
+| Play | Setup key | Trigger | Direction | Stock M5 ADX |
+|---|---|---|---|---|
+| 1 · Fresh Breakout | `fresh` | Recent option ST flip close in time to EMA crossover | CALL or PUT | Required |
+| 2 · Reversal | `reversal` | Flip, crossover and recovery through EMA20, or optional stock ST rejection | CALL or PUT | Required |
+| 3 · Continuation | `continuation` | Older flip followed by EMA20 pullback and breakout | CALL or PUT | Required |
+| 4 · Whack-a-Mole | `wick` | M5 stock upper wick followed by M1 breakdown | PUT only | Exempt |
+| 5 · Opening range breakout | `orb` | Confirmed stock retest or continuation outside the opening range | CALL or PUT | Required |
 
-| Gate | Rule |
+The ADX threshold defaults to 20. Setting it to zero disables the filter. ORB alerts and Option Vol ST alerts have independent rules. An alert or a chart indicator alone does not establish order eligibility.
+
+## How to trace a missed entry
+
+1. Check session eligibility, available history and the selected expiry. The engine evaluates completed bars once per minute. A missing latest bar can rule out a symbol before its strategy is evaluated.
+2. Check the stock side and, if enabled, the opening range. A stock rejection here can prevent the scanner from requesting option bars.
+3. Check the exact contract, recent volume, option ST and EMA rules. For both directions the purchased **option premium** must show bullish momentum.
+4. Check the setup classification, enabled plays, ADX and re-entry rules. A label alone does not guarantee an executable plan.
+5. Check the stop, optional stock levels, price, affordability, exposure, slot availability and session halts. The engine can report a signal before the final order checks. A submitted limit can also expire unfilled.
+
+### Stock direction
+
+- Require at least 600 ordered M1 stock bars through the last completed minute. The stock series includes extended hours. Above M1 EMA600 favors a CALL, below favors a PUT. Equality supplies no normal direction.
+- An established side can qualify without a fresh breakout if observed history stays on that side continuously back to before 04:00. A missing observation or a side change prevents this shortcut.
+- After a side change, the engine looks for a complete directional 15-minute candle that moved from the opposite side or equality before the interval to the intended EMA600 side at its close. A later M5 close must exceed its high for CALLs or fall below its low for PUTs, within 30 minutes. The reference must remain valid. A wick across the boundary is insufficient.
+- The last completed M15 stock EMA9 must be above EMA20 for CALLs or below it for PUTs. At least 20 M15 bars and the latest completed quarter are required.
+- For the ADX filter the engine builds complete M5 buckets from stock M1 data and uses ADX(14). A missing current bucket or unavailable ADX blocks the applicable plays. There is no separate rising-ADX requirement here.
+- Play 4 has a specific bearish exception described below. A green option ST at the market open never bypasses these stock checks.
+
+### Contract and shared option gates
+
+The current roots are SPY, QQQ, IWM, SPCX, TSLA and NVDA. Each position is one long contract. The engine selects the nearest listed strike on the requested side, choosing the higher strike on a tie. From ATM it walks higher strikes for CALLs and lower strikes for PUTs.
+
+| Check | Guarded journal rule |
 |---|---|
-| **Option Supertrend direction** | Last two completed M1 option bars must both be `UP`; the ST line must be rising (latest > previous). |
-| **ST flip** | A `UP` flip must exist in the M1 option bars history. The close must be **strictly above** the flip bar's high. |
-| **EMA9 / EMA20 crossover** | Option EMA9 must have crossed above EMA20 and remain above it. EMA20 must be rising (latest > previous). Close of last two bars must both be above EMA20. |
-| **Volume — 15m window** | Sum of last 15 M1 option bar volumes ≥ `min-volume-15m` (default 100). |
-| **Volume — last bar** | Last completed M1 bar volume ≥ `min-volume-1m` (default 10). |
-| **Active bars** | At least `min-active-bars` (default 12) of the last 15 M1 bars have non-zero volume. |
-| **Relative volume** | Last bar volume × 15 > total 15m volume × `min-relative-volume` (default 1×). |
-| **Premium range** | Option limit price must be between `min-premium` ($0.20) and `max-premium` ($2.00). |
-| **Stop exists** | A valid Supertrend stop line (from a separate (7,2) ST calculation) must be computable. Entry limit must be above the stop. |
-| **Contract** | Same-day expiry (or next-day if ticker is in `next-day-eligible`). Strike within `max-otm` (default 2) strikes of ATM. |
+| Expiry | Prefer a listed same-day expiry before rollover. SPCX, TSLA and NVDA may use the next calendar day when today's expiry is unavailable. At rollover use the next listed expiry. |
+| Price and depth | ATM plus up to 2 OTM strikes per side. Premium from $0.20 through $2.00 inclusive. Offline replay exceptions appear below. |
+| History | At least 61 completed option M1 bars. The latest 15 must be consecutive. Missing minutes stay missing. |
+| Liquidity | At least 12 active bars and 100 contracts over the latest 15 minutes. Latest volume must be at least 10 and strictly greater than the 15-bar average times the relative-volume multiplier, currently 1. |
+| Entry ST(7,3) | Latest two bars UP, latest line strictly higher than the prior line. Current close strictly above the latest flip candle high. |
+| EMA | EMA9 has crossed above EMA20 and remains above it. EMA20 is rising. Both latest closes exceed their own EMA20. |
+| Price limit | Usually the signal close. With EMA20 pricing enabled use the first whole cent strictly above EMA20. Skip if that would exceed the close. The limit must clear the entry ST line. |
+| Stop reference | A positive-volume UP option ST(7,2) line must be available below the entry limit. Buffered stop must be positive. |
 
----
+The flip search can reach pre-market history. There is no unconditional reset of option ST at 09:30. The current evaluator has no general oversized-candle or opening-price-gap exclusion.
 
-## Automatic entry filters in 1.0.2
+## Classification and priority
 
-After classification, Fresh Breakout, Reversal and Continuation require stock ADX(14)
-of at least 20 on the last completed M5 bar. The engine groups the stock's M1 history
-into complete five-minute bars. A missing latest bucket or unavailable ADX blocks
-the signal. Set `OPTIONS_MIN_STOCK_ADX=0` to disable this gate.
+Age is elapsed time from the option ST flip to the signal bar. Separation is the absolute time between the flip and the latest upward option EMA9/20 crossover. The crossover may precede or follow the flip.
 
-After a losing option stop or stock stop, Fresh and Continuation need an option 7/3
-flip starting strictly after the recorded exit, even at another strike on the same
-underlying and side. Set `OPTIONS_REQUIRE_NEW_FLIP_AFTER_LOSS=false` to disable
-this extra check. Reversal retains the contract-specific re-entry rules. Both settings
-can be overridden in the journal. Neither gate changes exits, manual orders or Wick.
+The ordinary classifier checks **Wick → Reversal → Fresh → Continuation**. For non-Wick candidates, an enabled qualifying ORB supersedes the ordinary label. Otherwise an enabled stock ST rejection can assign Reversal. The engine checks the resulting label against enabled setups. Disabling a higher-priority label does not automatically select the next ordinary label.
 
-## 1. Fresh Breakout
+### 1. Fresh Breakout
 
-**What it means:** The ST flip happened very recently and the EMA crossover is tight around it —
-the option is breaking out of a new trend leg almost immediately after the flip.
+- Flip age is greater than zero and at most 3 minutes. Separation is at most 3 minutes.
+- Reversal wins when its conditions also hold. A flip candle cannot be its own breakout.
+- With `fresh-stock-stop` enabled, freeze the underlying M1 candle at the option flip timestamp. A subsequent completed positive-volume stock close strictly below its low exits a CALL. A close strictly above its high exits a PUT. The triggering bar must end after submission. A touch alone does not count.
 
-### Classification criteria (`SetupEvaluator.java`)
-- The flip occurred more than zero and at most 180 seconds before the signal.
-- The crossover and flip are at most 180 seconds apart. Reversal takes priority if both match.
+### 2. Reversal
 
-### Entry
-- **Limit price:** First cent above EMA20 (if `ema20-entry` is on), capped at the signal close.
-  Otherwise the signal close.
-- **Stock stop** (when `fresh-stock-stop = true`): The low of the flip bar on the underlying
-  becomes a secondary exit trigger. If the underlying trades below that level (CALL) or above
-  it (PUT), the position exits with reason `stock stop`.
+- Flip age is greater than zero and at most 15 minutes. Separation is at most 5 minutes.
+- The option close two bars before the signal was at or below its EMA20. The shared rules require the following two closes above their respective EMA20.
+- With stock ST entry checks enabled, a newly confirmed favorable rejection can independently assign this label after shared option checks. The stock direction, liquidity, ADX and risk gates still apply.
 
-### Stop & Target
-- **Initial stop:** Supertrend line from (7,2) calculation, reduced by `stop-buffer-pct` (default 5%).
-  Formula: `ST_line × (1 − 0.05)`, rounded down to cents.
-- **Target:** Entry limit × (1 + `target-pct`), default **+50%** of premium.
-- **Trailing stop:** Ratchets up each minute as the ST line rises.
+### 3. Continuation
 
-### Deduplication rule
-A second Fresh signal on the same underlying is blocked if a Reversal on the same flip timestamp
-was already sent — the engine treats them as the same leg.
+- Flip age is at least 5 minutes. Current option close strictly exceeds the previous candle high.
+- Inspect only bars 2 through 5 back, at or after both flip and crossover. At least one must have a low at or below its EMA20 and a high strictly below the current close.
+- An older green ST without this pullback and breakout is insufficient.
 
----
+### 4. Whack-a-Mole
 
-## 2. Reversal
+This PUT setup looks for a rejection on the **stock**. Resistance is the highest high of the preceding 50 M1 bars. The completed M5 candle must pierce resistance, close below it but above EMA600, and have a red or flat body. Its upper wick must be at least twice the body and at least half the candle range.
 
-**What it means:** The ST flip exists but happened earlier; the EMA crossover confirms a direction
-change that was building over a longer period (up to 15 minutes before the signal).
+Within the next three M1 bars a close must break below the M5 low. No intervening high may exceed the rejection high. The evaluator requires continuous history for this window. This path can buy a PUT above stock EMA600 and bypasses normal breakout, M15 direction and ADX checks. The option gates, enabled range and ST filters, and portfolio checks still apply.
 
-### Classification criteria (`SetupEvaluator.java`)
-- The flip occurred more than zero and at most 900 seconds before the signal.
-- The crossover and flip are at most 300 seconds apart.
-- The close two bars before the signal was at or below its EMA20.
+### 5. Opening range breakout · optional
 
-### Entry
-- Same limit-price logic as Fresh (EMA20 + 1 cent, capped at close).
-- No stock-stop secondary exit (stock stop only applies to Fresh).
+Enabling Play 5 also activates the global range restriction. The restriction can run independently with Play 5 disabled. It covers all plays and application preview and manual entry requests. Existing positions continue to be managed.
 
-### Stop & Target
-Identical to Fresh: Supertrend (7,2) stop with 5% buffer; +50% premium target; trailing stop each minute.
+1. Build ORH and ORL from the underlying's 09:30–09:34 M1 candles by default. Missing or zero-volume session minutes invalidate the range check. Require a strict close above ORH for CALLs or below ORL for PUTs. Inside or on either boundary blocks entries.
+2. Confirmation defaults to M1. The range is configurable from 1–60 minutes and confirmation from 1–30 minutes. Confirmation must divide the range. Option checks remain M1.
+3. The first outside close establishes a leg. A later directional candle may retest the boundary and close back outside. Alternatively, the very next directional candle can close beyond the first breakout candle's high or low. With 5/1 settings the earliest outside close is 09:36 and the earliest Play 5 confirmation is 09:37.
+4. A close inside re-arms the leg. A completed ORB trade consumes that leg across strikes. Other plays still need their own confirmation when outside the range.
 
-### Note on re-entry after a Fresh exit
-If a Fresh trade exits via `stock stop`, the engine allows a Reversal signal on the same flip
-timestamp to re-enter — this is the only case where a same-flip Reversal is permitted after a
-Fresh on the same symbol.
+## Optional stock Supertrend controls
 
----
+Stock ST(7,3) uses completed source candles. Default frames are M1, M5, M15, M30 and M60. Include M1 and choose divisors of 60. Missing required history blocks level-dependent entries.
 
-## 3. Continuation
+- **Entry room.** M1 ST must support the intended direction. Each opposing level must be ahead of price with room of at least 1.5 times the distance from stock price to M1 ST. This ratio uses stock prices. Contract risk uses the separate option stop.
+- **Confirmation.** Freeze the pre-flip band. A close on its own timeframe must clear it. Continuation and ORB also need M1 ST beyond relevant broken bands. ORB additionally checks the range boundary. A price breakout can therefore wait while M1 ST lags.
+- **Rejection.** A non-flipping source candle tests the previous band and closes away in the favorable direction. Require a wick at least as large as the body or a qualifying repeat test of the same band within five prior bars and a break of the prior reaction extreme.
+- **Exits.** The independent ST exit switch can close a profitable position on a newly confirmed adverse rejection. If room or continuation confirmation fails, it can raise the protective floor to entry. Existing tighter protection remains. Missing stock levels leave ordinary bracket management in place.
 
-**What it means:** The ST flip is older (≥ 5 minutes ago) and the option has pulled back to
-EMA20 and broken above a prior swing high — the trend is resuming after consolidation.
+## Order management and exits
 
-### Classification criteria (`SetupEvaluator.java`)
-- `age` (seconds since ST flip) **≥ 300** — flip is at least 5 minutes old.
-- Current close is **strictly above** the previous bar's high (`close > previous_high`).
-- In the recent bars (up to `since_flip` or `since_cross` bars back), at least one bar has:
-  - Its **low ≤ EMA20** (the option touched or dipped below EMA20 — the pullback), AND
-  - Current close is **above that bar's high** (breakout above the consolidation range).
-
-### Entry
-- Same limit-price logic (EMA20 + 1 cent or signal close).
-- No stock-stop secondary exit.
-
-### Stop & Target
-Identical to Fresh and Reversal.
-
----
-
-## 4. Wick (bonus setup)
-
-A fourth setup exists — `wick` — which fires on a **rejection wick pattern on the underlying**
-(not the option). It is classified separately by `SetupEvaluator.java` using the underlying's OHLC,
-resistance, EMA600, and an intervening-high check. It goes through the same entry/stop/target
-logic as the other three. It is included in `setups` by default.
-
----
-
-## Exit Conditions (all setups)
-
-| Trigger | Reason label |
+| Control | Current guarded behavior |
 |---|---|
-| Option hits target order | `target` |
-| Option hits stop order | `stop` |
-| Underlying crosses stock-stop level (Fresh only) | `stock stop` |
-| Position held ≥ `hold-minutes` without fill | `<N>-minute limit` |
-| Daily drawdown limit reached | `daily drawdown` |
-| Manual flatten | `flatten` |
+| Entry window | 09:30 start, 14:30 expiry roll, 15:45 entry cutoff, 15:50 liquidation. Roll, cutoff and liquidation move earlier on shortened sessions. |
+| Portfolio | Up to 3 simultaneous positions, including pending orders. One unresolved ticket per underlying. Candidates rank by recent aggregate option volume, then symbol. Check strategy cash and broker buying power before broker entry. |
+| Pending order | Entry timeout defaults to 60 seconds. A cancellation request is supervised until the outcome is known. |
+| Initial stop | Option ST(7,2) × 0.95, rounded down to cents. The default buffer is 5%. |
+| Target | Entry limit × 1.50, rounded up to cents. |
+| Trailing protection | Raise the stop when the buffered ST line or progressive lock is tighter. At +20%, +30% and +40% premium gains the default locks are entry, +10% and +20% respectively. Never lower the stop. |
+| Maximum hold | `max-hold-minutes` defaults to 30. The guarded lifecycle counts from submission, including time awaiting a fill. |
+| Daily profit | $250 realized gross profit halts new entries and requests pending-entry cancellation. Filled positions retain normal management. |
+| Daily drawdown | A $100 decline from peak sampled strategy equity, including unrealized P&L, latches the session halt. With liquidation enabled, cancel pending entries and supervise exits for all tracked positions. Realized loss can exceed the trigger. |
+| Additional limits | Daily trade count, realized loss and consecutive-loss limits default to 0, which disables those additional halts. |
 
----
+**Apply gap limits to auto entries is off.** When enabled in guarded mode, compute (entry limit − initial stop) / entry limit. Above 25% skips the signal. Above 20% through 25% waits. Reconsider only on a qualifying green M1 option candle at a lower premium with acceptable distance. No resting pullback order is created. Guarded manual plans retain distance checks. Disabling this filter keeps the protective stop active.
 
-## Contract Selection
+### Re-entry and reconciliation
 
-- **Expiry:** Nearest broker-listed expiry on or after today's ET session date.
-  Next-day expiry allowed for tickers in `next-day-eligible` (default: `SPCX, TSLA, NVDA`).
-- **Strike:** Nearest ATM, up to `max-otm` (default 2) strikes out of the money.
-- **Type:** CALL for bullish signal, PUT for bearish signal.
-- **Premium window:** $0.20 – $2.00. Signals outside this range are skipped.
+- Repeated completed signal keys are blocked. A Reversal alert suppresses Fresh on the same option contract and flip. A same-contract option stop requires a later flip. After a Fresh stock stop, only an independent Reversal bar after the exit can reuse that flip.
+- The enabled cross-strike rule requires a new option flip after a losing stop or stock stop for Fresh, Continuation and ORB on the same underlying and side. Reversal and Wick retain contract-specific checks.
+- With ST entry checks enabled, a distinct confirmed break or rejection after a completed trade can re-arm Continuation or Reversal. Stop restrictions still apply.
+- For supervised liquidation, cancel the target first, then the stop, verify the holding and submit a single close. A previously filled exit takes precedence. Optional external-close reconciliation requires verified flat holdings and matching single-contract execution evidence. Ambiguous cases need review.
 
----
+## Offline paper replay
 
-## Entry Distance Guards
+The archive runner reads startup configuration and the active journal's saved strategy overrides once per run. It uses a new temporary paper ledger. It does not copy positions, prior P&L, credentials, live order permissions or notification delivery. Edits made during replay apply on the next run.
 
-For automated broker entries, enable `auto-distance` to check the gap between limit and stop. It defaults off.
-
-| Condition | Action |
+| Replay exception | Behavior |
 |---|---|
-| Gap > `skip-gap-pct` (default 25%) | Skip the signal entirely |
-| Gap > `max-entry-gap-pct` (default 20%) | Wait for a pullback; re-evaluate next minute |
-| Previously waiting signal | Require a lower premium and a qualifying green M1 candle |
+| Starting balance | $500 |
+| Premium limits | All affordable positive whole-cent prices are eligible. A guarded run still needs sufficient cash. |
+| Strike depth | ATM plus up to 10 listed OTM strikes per side, limited by archived coverage. |
 
----
+A broker journal uses guarded behavior. When the source is PAPER, its guardrails switch determines guarded versus research behavior. Research mode can bypass affordability and session limits. Verify the printed policy before comparing results.
 
-## Configuration Reference
+An explicit expiry restricts replay to that exact contract date for the entire session. No alternative expiry is substituted. Without an explicit expiry the normal journal rollover rules apply. The following example uses **December 18 market data and December 21 contracts only**.
 
-All knobs live under `app.option-execution` in `application.yml`.
+```sh
+ARCHIVE_PAPER_DAY=2026-12-18 ARCHIVE_PAPER_EXPIRY=2026-12-21 \
+  ./gradlew archiveTest --tests '*ArchivePaperTest'
+```
 
-| Key | Default | Effect |
-|---|---|---|
-| `setups` | `fresh,reversal,continuation,wick` | Which setups are active |
-| `target-pct` | `50` | Profit target as % of entry premium |
-| `stop-buffer-pct` | `5` | Buffer below ST line for initial stop |
-| `min-premium` | `0.20` | Minimum option entry price |
-| `max-premium` | `2.00` | Maximum option entry price |
-| `max-otm` | `2` | Max strikes away from ATM |
-| `min-active-bars` | `12` | Min non-zero M1 bars in 15m window |
-| `min-volume-15m` | `100` | Min total 15m option volume |
-| `min-volume-1m` | `10` | Min last-bar option volume |
-| `min-relative-volume` | `1` | Min last-bar relative to 15m average |
-| `max-entry-gap-pct` | `20` | Wait threshold (stop distance %) |
-| `skip-gap-pct` | `25` | Skip threshold (stop distance %) |
-| `fresh-stock-stop` | `true` | Enable underlying stock stop for Fresh |
-| `next-day-eligible` | `SPCX,TSLA,NVDA` | Tickers that may use next-day expiry |
-| `hold-minutes` | — | Max hold time before time-based exit |
+**Worked example.** At 09:46 ET the December 21 SPY $719 CALL closed at $3.43 above the 09:44 flip high of $3.21. The EMA crossover was at 09:43. The option qualified as Fresh in isolation. SPY lacked the required confirmed EMA600 direction, so the stock gate blocked the trade. The $2.72 initial stop implied 20.7% distance. With automatic gap checks off, that distance did not block the entry.
+
+Read results as simulated gross fills. Missing bars are never interpolated. Chart replay is a separate read-only tool and does not place orders.
+
+## Source references
+
+- [Setup classification](src/main/java/com/trading/option/execution/SetupEvaluator.java) and [stock and contract signals](src/main/java/com/trading/option/execution/OptionSignals.java)
+- [Shared engine](src/main/java/com/trading/option/execution/OptionEngine.java), [stock levels and ORB](src/main/java/com/trading/option/execution/StockContext.java) and [entry guardrails](src/main/java/com/trading/option/execution/EntryGuardrails.java)
+- [Stops and pricing](src/main/java/com/trading/option/execution/OptionPlan.java), [order lifecycle](src/main/java/com/trading/option/execution/OptionLifecycle.java) and [session ledger](src/main/java/com/trading/option/execution/OptionLedger.java)
+- [Journal settings](src/main/java/com/trading/option/execution/JournalSettings.java), [configuration](src/main/resources/application.yml) and [replay settings](src/archiveTest/java/com/trading/option/execution/ReplaySettings.java)

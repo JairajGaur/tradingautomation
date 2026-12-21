@@ -4,7 +4,7 @@
 <style>
 *{box-sizing:border-box}body{background:#0b1017;color:#eef3fb;margin:0;font:14px system-ui,sans-serif;--muted:#99aabf;--edge:#293645;--mint:#65e5bf;--rose:#ff808c}
 main{max-width:1200px;margin:auto;padding:0 4% 36px}header,.line,form,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-header{height:68px;border-bottom:1px solid var(--edge);font-weight:650;letter-spacing:.3px}
+header a{color:var(--mint);text-decoration:none}header a:hover{text-decoration:underline}header{min-height:68px;padding:12px 0;border-bottom:1px solid var(--edge);font-weight:650;letter-spacing:.3px}
 header svg{width:30px;color:var(--mint)}small,label,th,#reply,#legend,summary{color:var(--muted)}header small{margin-left:auto}
 h1{font-size:clamp(24px,4vw,34px);letter-spacing:-1px;margin:24px 0 16px}
 input,select,button{background:#141d29;color:inherit;border:1px solid var(--edge);font:inherit;border-radius:8px;padding:9px;color-scheme:dark}
@@ -35,7 +35,7 @@ button:disabled{cursor:default;opacity:.45}
 #compare small{font-size:11px}.PRE{color:#ffc16d}.ATH{color:#c4a2ff}.RTH{color:#65e5bf}.ETH{color:#99c7ff}
 #clock{font:13px ui-monospace,monospace}
 </style></head><body><main>
-<header><svg viewBox="0 0 32 32" stroke="currentColor" stroke-width="2"><path d="M6 8v22M16 2v22M26 6v24"/><path stroke-width="6" d="M6 15v9M16 6v11M26 12v9"/></svg>Trading Automation<small>READ ONLY &nbsp; / &nbsp; EASTERN TIME</small></header>
+<header><svg viewBox="0 0 32 32" stroke="currentColor" stroke-width="2"><path d="M6 8v22M16 2v22M26 6v24"/><path stroke-width="6" d="M6 15v9M16 6v11M26 12v9"/></svg>Trading Automation<small>READ ONLY &nbsp; / &nbsp; EASTERN TIME</small><a href="/playbook">Playbook ↗</a></header>
 <h1>Explore market history</h1>
 <div id="mode" class="line"><button id="historyMode" aria-pressed="true">History</button><button id="replayMode" aria-pressed="false">▶ Candle replay</button></div>
 <div id="search"><form id="ask"><input id="prompt" aria-label="Ask about stock history" autocomplete="off" placeholder="Show AAPL M5 last 5 days RTH"><button>Ask ↗</button></form>

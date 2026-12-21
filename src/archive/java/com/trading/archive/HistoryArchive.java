@@ -23,7 +23,7 @@ public final class HistoryArchive implements AutoCloseable {
     private final MongoCollection<Document> bars;
     private final MongoCollection<Document> options;
 
-    static boolean isOption(String ticker) {
+    public static boolean isOption(String ticker) {
         return ticker.matches("[A-Z]{1,6}[0-9]{6}[CP][0-9]{8}");
     }
 
@@ -49,6 +49,18 @@ public final class HistoryArchive implements AutoCloseable {
     public List<String> selection(String root, LocalDate day) {
         var doc = selections().find(eq("_id",root+":"+day)).first();
         return doc == null ? List.of() : doc.getList("contracts",String.class);
+    }
+
+    /** Exact OCC expiry only. Exclude contracts with no stored M1 bars for this session. */
+    public List<String> replayContracts(String root,LocalDate day,LocalDate expiry) {
+        String prefix=root+expiry.format(java.time.format.DateTimeFormatter.ofPattern("yyMMdd",Locale.ROOT));
+        var query=and(gte("_id",prefix+"C"),lt("_id",prefix+"Q"),eq("frame","M1"),eq("bucket",day.toString()));
+        var result=new TreeSet<String>();
+        for(var document:options.find(query).projection(new Document("ticker",1))) {
+            String symbol=document.getString("ticker");
+            if(symbol!=null && symbol.startsWith(prefix) && isOption(symbol)) result.add(symbol);
+        }
+        return List.copyOf(result);
     }
 
     private MongoCollection<Document> progress() {
