@@ -55,7 +55,7 @@ public final class OrbSupport {
 
     /** Per key ("ticker|day|dir") breakout-leg state: current leg #, and whether price has
      *  re-entered the range since that leg fired (arming the next leg). */
-    static final class LegState {
+    public static final class LegState {
         int leg = 0;              // 0 = no breakout yet today
         boolean reentered = true; // true = inside/not-yet-broken → the next break opens a new leg
     }
@@ -63,7 +63,7 @@ public final class OrbSupport {
     /** Outcome of advancing the leg for one bar. {@code leg==0} → inside the range (no breakout);
      *  {@code newLeg} → this bar OPENED a fresh leg (gates should be checked); otherwise it's a
      *  continuation of an existing leg (same state → engine dedupes it). */
-    record LegResult(int leg, boolean newLeg) {}
+    public record LegResult(int leg, boolean newLeg) {}
 
     /**
      * Advances the breakout-leg state for one bar. A leg opens only on a break that follows a
@@ -74,7 +74,7 @@ public final class OrbSupport {
      * @param brokeOut    the latest completed bar closed beyond the range in this direction
      * @param insideRange the latest completed bar closed back INSIDE the range
      */
-    static LegResult advanceLeg(LegState state, boolean brokeOut, boolean insideRange) {
+    public static LegResult advanceLeg(LegState state, boolean brokeOut, boolean insideRange) {
         if (insideRange) {
             state.reentered = true;          // armed: next break starts a new leg
             return new LegResult(0, false);  // inside → not a breakout
@@ -211,11 +211,11 @@ public final class OrbSupport {
         return out;
     }
 
-    static boolean closesAbove(Candle bar, BigDecimal level) {
+    public static boolean closesAbove(Candle bar, BigDecimal level) {
         return bar != null && level != null && bar.close().compareTo(level) > 0;
     }
 
-    static boolean closesBelow(Candle bar, BigDecimal level) {
+    public static boolean closesBelow(Candle bar, BigDecimal level) {
         return bar != null && level != null && bar.close().compareTo(level) < 0;
     }
 

@@ -22,7 +22,8 @@ final class OptionLedger implements AutoCloseable {
         public String signal,closeId,targetId;
         public BigDecimal pendingStop,stop,fill,mark;
         public Set<String> cancellations=new HashSet<>();
-        public boolean flatten,timeExit,stockExit;
+        public boolean review;
+        public boolean flatten,timeExit,stockExit,levelExit;
         public BigDecimal stockStop;
         public long stockReference;
         public Map<String,OptionBroker.Detail> simulated=new HashMap<>();
@@ -42,6 +43,7 @@ final class OptionLedger implements AutoCloseable {
     static final class State {
         public String date,mode;
         public BigDecimal initial=BigDecimal.valueOf(1000),peak=initial,low=initial,drawdown=BigDecimal.ZERO;
+        public Map<String,OptionBroker.ExternalFill> externalFills=new HashMap<>();
         public List<Trade> trades=new ArrayList<>();
         public Map<String,BigDecimal> waitingPremiums=new HashMap<>();
         public Set<String> skippedEntries=new HashSet<>();
@@ -95,7 +97,7 @@ final class OptionLedger implements AutoCloseable {
 
         transient boolean entriesPaused;
         boolean entriesHalted() {
-            if(entriesPaused) return true;
+            if(entriesPaused || positions.values().stream().anyMatch(p->p.review)) return true;
             if(limits().setups.isEmpty()) return true;
             if(research) return false;
             if(drawdownHalt || goalReached() || entryLimitHalt) return true;
@@ -132,7 +134,7 @@ final class OptionLedger implements AutoCloseable {
             return profitHalt;
         }
         boolean cancelPending(LocalDate expiry,java.time.Instant now) {
-            if(entriesPaused || limits().setups.isEmpty()) return true;
+            if(entriesPaused || limits().setups.isEmpty() || positions.values().stream().anyMatch(p->p.review)) return true;
             if(research) {
                 var et=now.atZone(java.time.ZoneId.of("America/New_York"));
                 return expiry.isBefore(et.toLocalDate()) || !et.toLocalTime().isBefore(close.minusMinutes(limits().paperExitMinutes));

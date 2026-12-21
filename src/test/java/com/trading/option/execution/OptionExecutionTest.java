@@ -409,6 +409,61 @@ class OptionExecutionTest {
         assertTrue(new TestPaperEngine(clock,dir).ema20Entry);
     }
 
+    @Test void onlyUniqueAccountMatchedExternalFillCanSettle() {
+        var t=OptionBroker.Ticket.newTicket(plan());
+        var broker=new WebullOptionOrders(client,"test");
+        var rows=json.createArrayNode();
+        var buy=rows.addObject().put("account_id","test").put("symbol",CALL).put("status","FILLED")
+                .put("instrument_type","OPTION").put("quantity",1).put("filled_quantity",1)
+                .put("order_id","buy").put("client_order_id",t.entry()).put("side","BUY")
+                .put("avg_fill_price","1.00").put("filled_time",1800000000L);
+        var sell=buy.deepCopy().put("side","SELL").put("order_id","manual").put("client_order_id","elsewhere")
+                .put("avg_fill_price","1.35").put("filled_time",1800000040L);
+        rows.add(sell);
+        when(client.orderHistory("test",100,null)).thenReturn(new BrokerResponse(200,true,rows,""));
+        var entry=new OptionBroker.Detail("buy","FILLED",ONE,ONE,"MASTER",ONE);
+        var dead=new OptionBroker.Detail("owned","CANCELLED",ONE,BigDecimal.ZERO,"STOP_LOSS",null);
+        var bracket=new OptionBroker.Snapshot(entry,dead,dead);
+        java.util.function.Supplier<OptionBroker.ExternalFill> read=()->broker.externalFill(t,entry,bracket,1799999999L,1800000050L);
+        assertEquals("manual",read.get().exitOrder());
+        sell.put("account_id","other");
+        assertThrows(IllegalStateException.class,read::get);
+        sell.put("account_id","test").put("client_order_id",t.stop());
+        assertThrows(IllegalStateException.class,read::get);
+        sell.put("client_order_id","elsewhere").put("quantity",2);
+        assertThrows(IllegalStateException.class,read::get);
+        sell.put("quantity",1);
+        rows.add(sell.deepCopy());
+        assertThrows(IllegalStateException.class,read::get);
+        verify(client,never()).post(any(),any(),any());
+    }
+
+    @Test void sandboxOrbEnforcesOpeningRangeAndRetainsOneBracket() throws Exception {
+        sandbox();
+        var stock=new ArrayList<>(series("SPY",600,71800));
+        var b=stock.get(659);
+        stock.set(659,new Candle("SPY",b.timestamp(),BigDecimal.valueOf(717),b.high(),
+                BigDecimal.valueOf(717),BigDecimal.valueOf(717),100));
+        when(market.fetchHistoricalBars("SPY",1200,"M1","PRE,RTH,ATH")).thenReturn(stock);
+        var cfg=new OptionExecution.Settings(OptionExecution.Routing.SANDBOX,"x".repeat(40),
+                LocalTime.of(16,0),false,true,dir);
+        var svc=new OptionExecution(cfg,api,app,client,contracts,market,bars,hours,risk,json,clock);
+        svc.rules=OptionEngine.Rules.from(Map.of("symbols","SPY","setups","orb")::get);
+        svc.configure(new OptionAutomation(true,true,true,true,false,false));
+        assertThrows(IllegalArgumentException.class,()->svc.preview(CALL,ONE));
+        stock.set(659,new Candle("SPY",b.timestamp(),BigDecimal.valueOf(717),b.high(),
+                BigDecimal.valueOf(717),b.close(),100));
+        var candles=IntStream.range(0,75).mapToObj(i -> {
+            var v=BigDecimal.valueOf(i==74?100:i==73?90:80,2);
+            return new Candle(CALL,clock.instant().minusSeconds(10L+60L*(75-i)),v,v,v,v,i==74?200:10);
+        }).toList();
+        when(bars.getBars(CALL,"M1",1200)).thenReturn(candles);
+        when(client.post(any(),any(),any())).thenReturn(new BrokerResponse(200,true,json.createObjectNode(),""));
+        svc.poll();
+        assertEquals(CALL,svc.summary().active());
+        verify(client,times(1)).post(eq("/trading/orders/place"),isNull(),any());
+    }
+
     @Test void closedBarReversalCreatesOnlyOneMockBracket() throws Exception {
         sandbox();
         var candles=IntStream.range(0,75).mapToObj(i -> {

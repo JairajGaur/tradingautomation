@@ -46,7 +46,7 @@ public final class HistoryArchive implements AutoCloseable {
                 .sort(Sorts.descending("_id")).into(new ArrayList<>());
     }
 
-    List<String> selection(String root, LocalDate day) {
+    public List<String> selection(String root, LocalDate day) {
         var doc = selections().find(eq("_id",root+":"+day)).first();
         return doc == null ? List.of() : doc.getList("contracts",String.class);
     }

@@ -77,7 +77,7 @@ final class OptionLifecycle {
         if (state.closeId!=null) {
             Detail close=broker.readClose(ticket,state.closeId);
             if (close.working()) return;
-            settle(entry,close,now,state.timeExit?book.state.limits().holdMinutes+"-minute limit":book.state.drawdownHalt?"daily drawdown":state.stockExit?"stock stop":"flatten");
+            settle(entry,close,now,state.timeExit?book.state.limits().holdMinutes+"-minute limit":book.state.drawdownHalt?"daily drawdown":state.stockExit?"stock stop":state.levelExit?"ST rejection":"flatten");
             return;
         }
         var exits=new OptionBroker.Snapshot(entry,broker.read(ticket,ticket.target()),broker.read(ticket,ticket.stop()));
@@ -94,7 +94,44 @@ final class OptionLifecycle {
             settle(entry,tp.complete()?tp:sl,now,tp.complete()?"target":"stop");
             return;
         }
-        check(broker.held(ticket)==1);
+        int held;
+        try { held=broker.held(ticket); }
+        catch(RuntimeException problem) {
+            if(book.state.limits().reconcileExternal) {
+                state.review=true;
+                book.save();
+            }
+            throw problem;
+        }
+        if(held==0 && book.state.limits().reconcileExternal) {
+            state.review=true;
+            book.save();
+            var fill=broker.externalFill(ticket,entry,exits,state.submitted,now);
+            check(fill!=null && fill.price().signum()>0 && fill.opened()>=state.submitted
+                    && fill.closed()>=fill.opened() && fill.closed()<=now
+                    && book.state.externalFills.values().stream().noneMatch(f->f.exitOrder().equals(fill.exitOrder())
+                    || !fill.execution().isBlank() && fill.execution().equals(f.execution())));
+            // Never send a second sell. Wait for both owned siblings to be terminal.
+            if(!tp.dead()) { cancel(ticket.target(),tp); return; }
+            if(!sl.dead()) { cancel(ticket.stop(),sl); return; }
+            check(broker.held(ticket)==0);
+            state.opened=fill.opened();
+            book.state.externalFills.put(ticket.entry(),fill);
+            book.state.finish(state,fill.price(),fill.closed(),"Manual broker closure");
+            book.save();
+            return;
+        }
+        check(held==1);
+        if(state.review) {
+            // A delayed positions snapshot can briefly report zero just after entry.
+            // Resume only with the original, intact bracket and no cancellation intent.
+            check(state.cancellations.isEmpty() && state.pendingStop==null);
+            broker.check(ticket,exits);
+            check(state.targetId==null || state.targetId.equals(tp.id()));
+            check(sl.price().compareTo(state.stop)>=0);
+            state.review=false;
+            book.save();
+        }
         if (state.flatten || sl.dead() || tp.dead()) {
             check(liquidationEnabled);
             state.flatten=true;

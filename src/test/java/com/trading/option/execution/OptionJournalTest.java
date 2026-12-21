@@ -138,6 +138,15 @@ class OptionJournalTest {
         assertEquals(25,engine.rules.limits().minStockAdx);
         assertFalse(engine.rules.limits().requireNewFlipAfterLoss);
         assertEquals("25",policy.policy().get("minStockAdx"));
+        store.save(new JournalSettings.Update(store.view().revision(),Map.of("setups","orb",
+                "st-frames","1,5,15","min-reward-risk","1.75","external-closures","true",
+                "initial-balance","500","daily-max-drawdown","30"),false));
+        assertTrue(engine.rules.limits().rangeGate);
+        assertEquals("1.75",policy.policy().get("minRewardRisk"));
+        assertEquals("true",policy.policy().get("externalClosures"));
+        assertEquals("30",engine.rules.maxDrawdown().toString());
+        assertThrows(ResponseStatusException.class,()->store.save(new JournalSettings.Update(
+                store.view().revision(),Map.of("st-frames","5,15"),false)));
         store.save(new JournalSettings.Update(store.view().revision(),Map.of(),true));
         assertEquals(3,engine.rules.limits().positions);
         assertEquals(20,engine.rules.limits().minStockAdx);

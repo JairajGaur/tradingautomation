@@ -59,7 +59,7 @@ abstract class OptionEngine {
     boolean paperUniverse() { return false; }
     List<String> chain(String root, LocalDate expiry) { return market.chain(root,expiry); }
     private final Map<String,List<String>> chains=new HashMap<>();
-    final void clearChains() { chains.clear(); }
+    final void clearChains() { chains.clear(); contexts.clear(); }
     private List<String> symbols(String root, LocalDate date) {
         return chains.computeIfAbsent(root+":"+date,k->chain(root,date));
     }
@@ -111,6 +111,16 @@ abstract class OptionEngine {
         return OptionSignals.eligibleSide(stock,observedSides.computeIfAbsent(stock.get(0).ticker(),k->new HashMap<>()));
     }
     final Map<String,List<Candle>> cache=new HashMap<>();
+    private final Map<String,StockContext> contexts=new HashMap<>();
+    private StockContext context(List<Candle> stock) {
+        return contexts.computeIfAbsent(stock.get(0).ticker(),root->{
+            var limits=rules.limits();
+            var quarters=limits.frames.stream().anyMatch(i->i%15==0)
+                    ?cache.computeIfAbsent(root+":M15",k->quarterHours(root)):List.<Candle>of();
+            return new StockContext(stock,quarters,limits);
+        });
+    }
+
     private List<Candle> bars(String symbol) {
         return cache.computeIfAbsent(symbol,this::data);
     }
@@ -180,7 +190,7 @@ abstract class OptionEngine {
     }
 
     synchronized OptionPlan preview(String symbol, BigDecimal limit) {
-        cache.clear(); chains.clear();
+        cache.clear(); chains.clear(); contexts.clear();
         return plan(symbol,limit,"",null);
     }
 
@@ -189,7 +199,7 @@ abstract class OptionEngine {
     }
 
     static void checkDistance(OptionPlan plan,String key,OptionLedger.State state,Candle optionBar,OptionLimits limits) {
-        for(String setup:List.of("fresh","reversal","continuation","wick"))
+        for(String setup:List.of("fresh","reversal","continuation","wick","orb"))
             if(!limits.autoDistance && key.startsWith(plan.symbol()+"-"+setup+"-")) return;
         var limit=plan.limit();
         var gap=limit.subtract(plan.stop());
@@ -232,6 +242,17 @@ abstract class OptionEngine {
             throw new IllegalArgumentException("Same-day entry window closed");
         require(c.expiry().equals(selectedExpiry(c.underlying(),LocalDate.now(clock))));
         var stock=completed(bars(c.underlying()),last,600);
+        var limits=rules.limits();
+        int direction=c.type()==com.trading.option.OptionContract.Type.CALL ? 1 : -1;
+        boolean orb=key.startsWith(symbol+"-orb-");
+        var opening=limits.rangeGate?StockContext.opening(stock,limits):null;
+        if(opening!=null && opening.side()!=direction) throw new IllegalArgumentException("Opening range");
+        if(orb && (opening==null || opening.key()==null || !key.equals(symbol+"-orb-"+opening.key())
+                || state!=null && state.trades.stream().anyMatch(t->t.signal().contains("-orb-"+opening.leg()+"-"))))
+            throw new IllegalArgumentException("Unconfirmed or consumed ORB leg");
+        if(limits.levels && !context(stock).permits(direction,orb || key.contains("-continuation-"),
+                orb?opening.boundary():null,limits.rewardRisk))
+            throw new IllegalArgumentException("Underlying ST confirmation or room insufficient");
         var closes=stock.stream().map(Candle::close).toList();
         if(key.startsWith(symbol+"-fresh-")) {
             var ref=flipReference(stock,symbol,key,last);
@@ -310,6 +331,17 @@ abstract class OptionEngine {
                 || !state.alerted.contains(signal.symbol()+"-reversal-"+signal.flip());
     }
 
+    static OptionSignals.Signal reentry(OptionLedger.State state,OptionSignals.Signal signal,
+                                         StockContext context,int side) {
+        boolean reversal=signal.key().contains("-reversal-");
+        if(!reversal && !signal.key().contains("-continuation-")) return signal;
+        long event=context.event(side,reversal);
+        if(event==0 || state.trades.stream().noneMatch(t->t.signal().equals(signal.key()) && t.closed()<event))
+            return signal;
+        return new OptionSignals.Signal(signal.symbol(),signal.key()+"-st-"+event,signal.premium(),
+                signal.volume(),signal.bar(),signal.flip());
+    }
+
     boolean includeSetup(OptionSignals.Signal signal) { return true; }
 
     private List<OptionSignals.Signal> scan(Instant last, OptionLedger.State state) {
@@ -321,11 +353,14 @@ abstract class OptionEngine {
                 if(expiry==null || expired(expiry)) continue;
                 var stock=completed(bars(etf),last,600);
                 var limits=rules.limits();
+                var opening=limits.rangeGate?StockContext.opening(stock,limits):null;
+                if(opening!=null && opening.side()==0) continue;
                 BigDecimal stockAdx=null;
                 var spot=stock.get(stock.size()-1).close();
                 int normal=spot.compareTo(EmaCalculator.calculate(stock.stream().map(Candle::close).toList(),600));
                 var rejection=rules.limits().setups.contains("wick") ? OptionSignals.rejection(stock) : null;
                 for(int direction:new int[]{-1,1}) {
+                    if(opening!=null && opening.side()!=direction) continue;
                     if(direction!=normal && !(direction<0 && rejection!=null)) continue;
                     var type=direction>0 ? com.trading.option.OptionContract.Type.CALL : com.trading.option.OptionContract.Type.PUT;
                     var wick=direction<0 ? rejection : null;
@@ -353,8 +388,11 @@ abstract class OptionEngine {
                         OptionSignals.Signal signal;
                         try {
                             var bars=completed(raw,last,61);
-                            signal=OptionSignals.evaluate(symbol,bars,wick,ema20Entry,rules.limits());
+                            signal=OptionSignals.evaluate(symbol,bars,wick,ema20Entry,limits,
+                                    opening==null?null:opening.key(),
+                                    limits.levels && context(stock).rejected(direction,last.getEpochSecond()));
                             if(signal==null || !includeSetup(signal)) continue;
+                            if(limits.levels) signal=reentry(state,signal,context(stock),direction);
                             if(OptionSignals.stopLine(bars)==null) {
                                 state.missingStopLines++;
                                 continue;
@@ -450,7 +488,7 @@ abstract class OptionEngine {
 
     final void cycle(OptionLedger book, OptionBroker broker, boolean entries, boolean trail,
                      boolean liquidation) throws IOException {
-        cache.clear(); chains.clear();
+        cache.clear(); chains.clear(); contexts.clear();
         var s=book.state;
         s.configure(rules,closeTime());
         var last=lastBar();
@@ -477,6 +515,18 @@ abstract class OptionEngine {
         for(var p:List.copyOf(s.positions.values())) {
             try {
                 var lifecycle=new OptionLifecycle(book,broker,p);
+                boolean protect=false;
+                if(liquidation && rules.limits().levelExits && !p.flatten && !cutoff && !s.drawdownHalt
+                        && p.fill!=null && p.markTime==last.getEpochSecond() && p.mark.compareTo(p.fill)>0) {
+                    try {
+                        var contract=com.trading.option.OptionContract.parse(p.active.plan().symbol());
+                        int adverse=contract.type()==com.trading.option.OptionContract.Type.CALL?-1:1;
+                        var stock=completed(bars(contract.underlying()),last,600);
+                        var levels=context(stock);
+                        if(levels.rejected(adverse,Math.max(p.opened,last.getEpochSecond()))) p.levelExit=true;
+                        else protect=!levels.permits(-adverse,true,null,rules.limits().rewardRisk);
+                    } catch(RuntimeException missing) { s.gaps++; }
+                }
                 if(liquidation && p.stockStop!=null && !p.flatten && !cutoff && !s.drawdownHalt) {
                     try {
                         var stock=bars(OptionLedger.root(p.active));
@@ -486,9 +536,10 @@ abstract class OptionEngine {
                         s.gaps++; // Keep supervising the option bracket during stock data outages.
                     }
                 }
+                var floor=protect?p.fill.setScale(2,RoundingMode.DOWN):p.stop;
                 lifecycle.reconcile(clock.instant().getEpochSecond(),
-                        liquidation && (cutoff || stopped() || s.drawdownHalt || p.stockExit),liquidation,trail && !stopped() && !s.drawdownHalt,()->{
-                            var next=nextStop(p,last);
+                        liquidation && (cutoff || stopped() || s.drawdownHalt || p.stockExit || p.levelExit),liquidation,trail && !stopped() && !s.drawdownHalt,()->{
+                            var next=nextStop(p,last).max(floor);
                             require(last.equals(lastBar()));
                             return next;
                         });

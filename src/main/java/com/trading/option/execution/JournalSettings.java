@@ -11,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 /** Only strategy fields can be overridden. The active account and execution route are immutable. */
 final class JournalSettings {
     static final List<String> KEYS=List.of(
+        "range-gate","range-minutes","confirmation-minutes","st-levels","st-exits","st-frames","min-reward-risk","external-closures",
         "symbols","next-day-eligible","setups","max-otm",
         "paper-guardrails","initial-balance","max-positions","daily-profit-goal","daily-max-drawdown",
         "daily-trade-limit","daily-loss-limit","max-consecutive-losses",

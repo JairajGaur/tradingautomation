@@ -266,6 +266,94 @@ class OptionPortfolioTest {
             }
         }
     }
+    @Test void profitableCallUsesExistingStopThenSupervisedRejectionExit() throws Exception {
+        var cfg=OptionEngine.Rules.from(Map.of("st-exits","true","st-frames","1",
+                "paper-guardrails","true","initial-balance","500")::get);
+        var ticket=OptionBroker.Ticket.newTicket(OptionExecutionTest.plan());
+        try(var book=new OptionLedger(directory,day,json,cfg.limits().initial)) {
+            var s=book.state;
+            s.mode="PAPER";
+            s.configure(cfg,LocalTime.of(16,0));
+            var broker=new PaperOptionBroker(s,cfg);
+            s.reserve(ticket,"play",start.minusSeconds(180).getEpochSecond());
+            broker.place(ticket);
+            var p=s.positions.get("SPY");
+            p.opened=p.submitted;
+            p.fill=BigDecimal.ONE;
+            p.simulated.put(ticket.entry(),new OptionBroker.Detail("entry","FILLED",p.fill,BigDecimal.ONE,"MASTER",p.fill));
+            for(int i=0;i<2;i++) {
+                int minute=i;
+                var worker=new TestPaperEngine(engine(i).clock,directory) {
+                    @Override List<Candle> data(String symbol) {
+                        var bars=new ArrayList<Candle>();
+                        for(int m=-650;m<minute;m++) {
+                            var price=BigDecimal.valueOf(100);
+                            if(!symbol.equals("SPY")) bars.add(bar(symbol,m,110));
+                            else if(m==0) bars.add(new Candle(symbol,start,BigDecimal.valueOf(104),
+                                    BigDecimal.valueOf(107),BigDecimal.valueOf(99),BigDecimal.valueOf(103),100));
+                            else bars.add(new Candle(symbol,start.plusSeconds(60L*m),price,
+                                    BigDecimal.valueOf(101),BigDecimal.valueOf(99),price,100));
+                        }
+                        return bars;
+                    }
+                };
+                worker.rules=cfg;
+                worker.cycle(book,broker,false,true,true);
+                if(i==0) {
+                    assertEquals(0,BigDecimal.ONE.compareTo(p.stop));
+                    assertFalse(p.flatten);
+                }
+            }
+            assertTrue(p.levelExit && p.flatten);
+            for(int i=0;i<3;i++) new OptionLifecycle(book,broker,p).reconcile(start.getEpochSecond()+70,true,true,false,()->null);
+            assertTrue(s.positions.isEmpty());
+            assertEquals(1,s.trades.size());
+            assertEquals("ST rejection",s.trades.get(0).reason());
+            assertEquals(10,s.realized().intValueExact());
+        }
+    }
+
+    @Test void guardedFiveHundredDollarOrbRetestFillsAndSettlesExactlyOnce() throws Exception {
+        var settings=Map.of("symbols","SPY","setups","orb","paper-guardrails","true","initial-balance","500",
+                "max-positions","1","daily-max-drawdown","30","auto-distance","true");
+        var rules=OptionEngine.Rules.from(settings::get);
+        for(int minute=0;minute<=2;minute++) try(var book=new OptionLedger(directory,day,json,rules.limits().initial)) {
+            var s=book.state;
+            s.mode="PAPER";
+            var underlying=engine(minute);
+            var worker=new TestPaperEngine(underlying.clock,directory) {
+                @Override boolean listed(String root,LocalDate day) { return true; }
+                @Override List<String> chain(String root,LocalDate d) { return underlying.chain(root,d); }
+                @Override List<Candle> data(String symbol) {
+                    var data=new ArrayList<>(underlying.data(symbol));
+                    if(symbol.equals("SPY")) {
+                        var b=bar(symbol,-1,10000);
+                        data.set(659,new Candle(symbol,b.timestamp(),new BigDecimal("99.99"),b.high(),
+                                BigDecimal.valueOf(99),b.close(),200));
+                    }
+                    return data;
+                }
+            };
+            worker.rules=rules;
+            var broker=new PaperOptionBroker(s,rules);
+            worker.cycle(book,broker,true,true,true);
+            assertFalse(s.research());
+            assertEquals(500,s.initial.intValueExact());
+            if(minute<2) {
+                var p=s.positions.get("SPY");
+                assertNotNull(p,s.messages.toString());
+                assertTrue(p.signal.contains("-orb-") && p.signal.endsWith("-retest"));
+                assertTrue(p.stop.signum()>0 && p.stop.compareTo(p.active.plan().limit())<0);
+                if(minute==1) assertNotNull(p.fill);
+            } else {
+                assertTrue(s.positions.isEmpty());
+                assertEquals(1,s.trades.size());
+                assertEquals("target",s.trades.get(0).reason());
+                assertEquals(21,s.realized().intValueExact());
+            }
+        }
+    }
+
     @Test void onlyAvailableCashLimitsPortfolioAllocation() throws Exception {
         var s=new OptionLedger.State();
         for(String name:List.of("SPY","QQQ")) {

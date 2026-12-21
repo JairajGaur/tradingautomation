@@ -46,6 +46,10 @@ abstract class OptionBroker {
 
 
     void observe(OptionLedger.Position p, java.util.List<com.trading.model.Candle> bars, java.time.Instant last) {}
+    record ExternalFill(String entryOrder,String exitOrder,String execution,long opened,long closed,BigDecimal price) {}
+    ExternalFill externalFill(Ticket ticket,Detail entry,Snapshot bracket,long submitted,long now) {
+        throw new IllegalStateException("External execution unavailable");
+    }
     abstract void place(Ticket ticket);
     abstract void checkExposure(OptionContract contract);
     abstract Detail read(Ticket ticket, String id);

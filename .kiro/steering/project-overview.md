@@ -126,6 +126,45 @@ leaves position management separate. `NotificationControl` persists
 a restart. Paper Telegram delivery also verifies the configured channel against
 `channel.sha256` and retains unsent messages in the journal outbox.
 
+### Opt-in opening range, Supertrend and reconciliation
+
+In the options journal, open **Play symbols & guardrails**. All new switches default
+off. The active route and account remain controlled outside the editor. A saved
+change applies to the active engine on the next cycle, including open positions.
+
+- Play 5 (`orb`) enables the opening range restriction for **every** entry, including
+  preview and manual bracket requests. The range gate can also run without Play 5.
+  Use the underlying from 09:30 ET, default 5 minutes. Missing opening or intervening
+  minutes block entry. A close must be strictly above ORH for calls or below ORL
+  for puts. The first outside close establishes a leg. Play 5 needs a directional
+  retest or a follow-through close beyond the first bar's extreme on the next bar.
+  Confirmation defaults to M1 and must divide the range. Existing option M1,
+  volume, EMA, ST, ADX, expiry and bracket checks still apply. The existing stock
+  wick exception has priority. A qualifying ORB takes precedence over normal setups.
+  The independent alert settings are unchanged.
+- Underlying ST(7,3) entry checks use complete M1 and cached M15 source bars.
+  Frames default to 1,5,15,30,60 minutes. Include 1 and use divisors of 60.
+  Minimum room is 1.5 times the stock distance to M1 ST. Continuation requires
+  M1 ST beyond the confirmed broken bands. Play 5 also checks the range boundary.
+  Confirmed directional wicks or repeat tests can qualify as reversal events.
+  A new break or rejection after a closed trade can re-arm a continuation or reversal.
+  Existing stop-related re-entry restrictions remain in force.
+- ST exits are independent. Profitable positions can raise protection to entry
+  when room is insufficient or ST lags. A confirmed adverse rejection uses
+  supervised bracket liquidation. Missing levels leave normal exits in place.
+- External closure reconciliation requires verified flat holdings, a matching
+  entry and one unique single-contract sell in complete account order history.
+  Only tracked exits may be cancelled. Unverified fills and unexpected quantities
+  require review. The journal retains the ticket, fill times, order identifiers,
+  execution ID if available, duration and gross P&L. No multi-contract support.
+- For an isolated guarded $500 comparison with local DocumentDB, run
+  `ARCHIVE_PAPER_DAY=2026-12-18 ./gradlew archiveTest --tests '*ArchivePaperTest' --rerun`.
+  It uses temporary paper ledgers, no broker or worker, and only archived same-day
+  contracts. No next-expiry entries are inferred. The range and full profiles
+  use one slot, $1.50 maximum premium, automatic stop distance and $30 drawdown.
+  Output appears in the Gradle test results. Record gaps separately from trades.
+  A zero-trade replay cannot validate returns or broker behavior.
+
 ## Alerts and review
 
 `AlertEngine` discovers Spring `Alert` components and ticks every minute. It checks the

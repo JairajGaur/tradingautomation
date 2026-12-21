@@ -84,6 +84,14 @@ app:
   option-execution:
     symbols: "${OPTIONS_SYMBOLS:SPY,QQQ,IWM,SPCX,TSLA,NVDA}"
     next-day-eligible: "${OPTIONS_NEXT_DAY_ELIGIBLE:SPCX,TSLA,NVDA}"
+    range-gate: false
+    range-minutes: 5
+    confirmation-minutes: 1
+    st-levels: false
+    st-exits: false
+    st-frames: "1,5,15,30,60"
+    min-reward-risk: 1.5
+    external-closures: false
     setups: "${OPTIONS_SETUPS:fresh,reversal,continuation,wick}"
     entry-start: "${OPTIONS_ENTRY_START:09:30}"
     paper-guardrails: "${OPTIONS_PAPER_GUARDRAILS:false}"

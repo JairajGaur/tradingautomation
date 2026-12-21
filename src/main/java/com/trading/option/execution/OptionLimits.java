@@ -11,6 +11,10 @@ final class OptionLimits {
     final List<String> symbols,nextDay,setups;
     final LocalTime start;
     final boolean paperGuardrails,autoDistance,freshStockStop;
+    final boolean rangeGate,levels,levelExits,reconcileExternal;
+    final int rangeMinutes,confirmationMinutes;
+    final List<Integer> frames;
+    final BigDecimal rewardRisk;
     final int minStockAdx;
     final boolean requireNewFlipAfterLoss;
     final int dailyTrades,lossStreak;
@@ -25,6 +29,18 @@ final class OptionLimits {
         symbols=config.list("symbols","SPY,QQQ,IWM,SPCX,TSLA,NVDA",false);
         nextDay=config.list("next-day-eligible","SPCX,TSLA,NVDA",true).stream().filter(symbols::contains).toList();
         setups=config.list("setups","fresh,reversal,continuation,wick",true);
+        rangeGate=config.flag("range-gate","false") || setups.contains("orb");
+        rangeMinutes=config.number("range-minutes",5,1,60);
+        confirmationMinutes=config.number("confirmation-minutes",1,1,30);
+        if(rangeMinutes%confirmationMinutes!=0) throw new IllegalArgumentException("Confirmation must divide opening range");
+        levels=config.flag("st-levels","false");
+        levelExits=config.flag("st-exits","false");
+        reconcileExternal=config.flag("external-closures","false");
+        rewardRisk=config.decimal("min-reward-risk","1.5");
+        frames=Arrays.stream(config.get("st-frames","1,5,15,30,60").split(",",-1))
+                .map(String::trim).map(Integer::parseInt).distinct().sorted().toList();
+        if(!frames.contains(1) || frames.stream().anyMatch(i->i<1 || 60%i!=0) || rewardRisk.signum()<=0)
+            throw new IllegalArgumentException("Invalid ST timeframes or risk ratio");
         start=LocalTime.parse(config.get("entry-start","09:30"));
         paperGuardrails=config.flag("paper-guardrails","false");
         minStockAdx=config.number("min-stock-adx",20,0,100);
@@ -105,7 +121,7 @@ final class OptionLimits {
             return Arrays.stream(value.split(",",-1)).map(String::trim)
                     .map(s->strategies?s.toLowerCase(Locale.ROOT):s.toUpperCase(Locale.ROOT))
                     .peek(s->{
-                        if(!s.matches(strategies?"fresh|reversal|continuation|wick":"[A-Z]{1,6}"))
+                        if(!s.matches(strategies?"fresh|reversal|continuation|wick|orb":"[A-Z]{1,6}"))
                             throw new IllegalArgumentException(name);
                     }).distinct().toList();
         }

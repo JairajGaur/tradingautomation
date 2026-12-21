@@ -1,0 +1,166 @@
+package com.trading.option.execution;
+
+import com.trading.alert.OrbBacktester;
+import com.trading.alert.OrbSupport;
+import com.trading.indicator.SupertrendCalculator;
+import com.trading.model.Candle;
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+import static com.trading.indicator.SupertrendCalculator.Direction.UP;
+
+/** Pure snapshot of completed underlying M1 bars, shared by every strike in a scan. */
+final class StockContext {
+    private static final ZoneId ET=ZoneId.of("America/New_York");
+    record Opening(int side, BigDecimal boundary, String leg, String pattern) {
+        String key() { return pattern==null?null:leg+"-"+pattern; }
+    }
+    static final Opening INSIDE=new Opening(0,null,null,null);
+
+    // Keep the 09:30 anchor even for a range spanning an hour boundary.
+    private static Candle aggregate(List<Candle> bars) {
+        var first=bars.get(0);
+        return new Candle(first.ticker(),first.timestamp(),first.open(),
+                bars.stream().map(Candle::high).max(BigDecimal::compareTo).orElseThrow(),
+                bars.stream().map(Candle::low).min(BigDecimal::compareTo).orElseThrow(),
+                bars.get(bars.size()-1).close(),bars.stream().mapToLong(Candle::volume).sum());
+    }
+
+    static Opening opening(List<Candle> bars,OptionLimits cfg) {
+        var last=bars.get(bars.size()-1);
+        var day=last.timestamp().atZone(ET).toLocalDate();
+        var start=day.atTime(9,30).atZone(ET).toInstant();
+        var session=bars.stream().filter(c->!c.timestamp().isBefore(start)).toList();
+        int range=cfg.rangeMinutes, step=cfg.confirmationMinutes;
+        if(session.size()<=range) return INSIDE;
+        for(int i=0;i<session.size();i++)
+            if(!session.get(i).timestamp().equals(start.plusSeconds(60L*i)) || session.get(i).volume()<=0) return INSIDE;
+        var levels=OrbBacktester.openingRange(List.of(aggregate(session.subList(0,range))),day);
+        int side=OrbSupport.closesAbove(last,levels.high())?1:OrbSupport.closesBelow(last,levels.low())?-1:0;
+        if(side==0) return INSIDE;
+        var line=side>0?levels.high():levels.low();
+        var outside=new Opening(side,line,null,null);
+        if((session.size()-range)%step!=0) return outside;
+        Candle prior=null;
+        var tracker=new OrbSupport.LegState();
+        int leg=-1;
+        for(int i=range;i<session.size();i+=step) {
+            var bar=aggregate(session.subList(i,i+step));
+            boolean broke=bar.close().compareTo(line)==side;
+            boolean inside=!OrbSupport.closesAbove(bar,levels.high()) && !OrbSupport.closesBelow(bar,levels.low());
+            var progress=OrbSupport.advanceLeg(tracker,broke,inside);
+            if(!broke) { prior=null; continue; }
+            if(progress.newLeg()) leg=i;
+            if(i+step==session.size() && prior!=null && bar.close().compareTo(bar.open())==side) {
+                boolean retest=(side>0?bar.low():bar.high()).compareTo(line)!=side;
+                boolean follow=i==leg+step && bar.close().compareTo(side>0?prior.high():prior.low())==side;
+                if(retest || follow) return new Opening(side,line,bar.ticker()+"-"+side+"-"+start.plusSeconds(leg*60L),
+                        retest?"retest":"continuation");
+            }
+            prior=bar;
+        }
+        return outside;
+    }
+
+    record Level(int minutes,int support,BigDecimal price,BigDecimal broken,long breakout,int rejection,long confirmedAt) {}
+    private final BigDecimal spot;
+    private final List<Level> levels=new ArrayList<>();
+
+    StockContext(List<Candle> bars,List<Candle> quarters,OptionLimits cfg) {
+        var last=bars.get(bars.size()-1);
+        spot=last.close();
+        long end=last.timestamp().getEpochSecond()+60;
+        for(int minutes:cfg.frames) {
+            boolean nativeQuarter=minutes%15==0;
+            levels.add(level(nativeQuarter?quarters:bars,minutes,nativeQuarter?15:1,end));
+        }
+    }
+
+    // Resampler accepts partial buckets. Only complete, aligned windows are eligible for ST.
+    static Level level(List<Candle> bars,int minutes,int source,long end) {
+        long period=60L*minutes;
+        long boundary=Math.floorDiv(end,period)*period;
+        int count=minutes/source;
+        var input=new ArrayList<Candle>();
+        for(int i=0;i+count<=bars.size();i++) {
+            long start=bars.get(i).timestamp().getEpochSecond();
+            if(start%period!=0 || start+period>boundary) continue;
+            boolean complete=true;
+            for(int j=0;j<count;j++) {
+                var part=bars.get(i+j);
+                if(part.timestamp().getEpochSecond()!=start+j*source*60L || part.volume()<=0) complete=false;
+            }
+            if(!complete) continue;
+            input.add(count==1?bars.get(i):aggregate(bars.subList(i,i+count)));
+            i+=count-1;
+        }
+        if(input.size()<8 || input.get(input.size()-1).timestamp().getEpochSecond()!=boundary-period)
+            throw new IllegalArgumentException("Missing completed M"+minutes+" stock history");
+        var series=SupertrendCalculator.calculate(input,7,BigDecimal.valueOf(3));
+        int n=series.size()-1;
+        var current=series.get(n);
+        var prior=series.get(n-1);
+        var bar=current.candle();
+        int side=current.direction()==UP?1:-1;
+        // Freeze the band that existed before the flip, until another flip supersedes it.
+        BigDecimal broken=null;
+        long breakout=0;
+        for(int i=n;i>6;i--) if(series.get(i).flip()) {
+            broken=series.get(i-1).supertrend();
+            for(int j=i;j<=n;j++) {
+                var confirmation=series.get(j).candle();
+                if(confirmation.close().compareTo(broken)==side) {
+                    breakout=confirmation.timestamp().getEpochSecond()+period;
+                    break;
+                }
+            }
+            break;
+        }
+        var line=prior.supertrend();
+        var wick=side>0?bar.open().min(bar.close()).subtract(bar.low()):bar.high().subtract(bar.open().max(bar.close()));
+        // A repeat test of the same frozen band also qualifies when the close
+        // clears the prior rejection candle in the direction of the bounce.
+        boolean repeat=false;
+        for(int i=n-1;i>=Math.max(6,n-5);i--) {
+            var point=series.get(i);
+            if(point.direction()!=current.direction() || point.supertrend().compareTo(line)!=0) break;
+            var previous=point.candle();
+            if((side>0?previous.low():previous.high()).compareTo(line)!=side
+                    && previous.close().compareTo(line)==side
+                    && bar.close().compareTo(side>0?previous.high():previous.low())==side) {
+                repeat=true;
+                break;
+            }
+        }
+        boolean rejection=!current.flip() && (side>0?bar.low():bar.high()).compareTo(line)!=side
+                && bar.close().compareTo(line)==side && bar.close().compareTo(bar.open())==side
+                && (repeat || wick.compareTo(bar.close().subtract(bar.open()).abs())>=0) && bar.volume()>0;
+        return new Level(minutes,side,current.supertrend(),broken,breakout,rejection?side:0,boundary);
+    }
+
+    boolean rejected(int side,long after) {
+        return levels.stream().anyMatch(l->l.rejection()==side && l.confirmedAt()>after);
+    }
+
+    // Only a distinct confirmed event after a completed trade can re-arm the same setup.
+    long event(int side,boolean reversal) {
+        return levels.stream().filter(l->reversal?l.rejection()==side:l.support()==side)
+                .mapToLong(l->reversal?l.confirmedAt():l.breakout()).max().orElse(0);
+    }
+
+    boolean permits(int side,boolean continuation,BigDecimal orb,BigDecimal ratio) {
+        var one=levels.get(0);
+        if(one.support()!=side || spot.compareTo(one.price())!=side) return false;
+        if(continuation && orb!=null && one.price().compareTo(orb)!=side) return false;
+        var required=spot.subtract(one.price()).abs().multiply(ratio);
+        for(var level:levels) {
+            if(level.support()!=side) {
+                // Includes price already beyond an unconfirmed higher-timeframe band.
+                if(level.price().compareTo(spot)!=side || level.price().subtract(spot).abs().compareTo(required)<0)
+                    return false;
+            } else if(level.broken()!=null && (level.breakout()==0
+                    || continuation && one.price().compareTo(level.broken())!=side)) return false;
+        }
+        return true;
+    }
+}

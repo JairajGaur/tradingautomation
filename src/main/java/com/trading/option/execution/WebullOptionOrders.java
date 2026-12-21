@@ -198,6 +198,62 @@ final class WebullOptionOrders extends OptionBroker {
         write("place",Map.of("new_orders",List.of(order)));
     }
 
+    private static long filledTime(JsonNode row) {
+        var value=row.path("filled_time").asText(row.path("filled_at").asText(""));
+        if(value.matches("[0-9]{13}")) return Long.parseLong(value)/1000;
+        if(value.matches("[0-9]{10}")) return Long.parseLong(value);
+        return java.time.Instant.parse(value).getEpochSecond();
+    }
+
+    private static BigDecimal fillPrice(JsonNode row) {
+        return number(row,row.hasNonNull("avg_fill_price")?"avg_fill_price":"filled_price");
+    }
+
+    @Override ExternalFill externalFill(Ticket t,Detail entry,Snapshot bracket,long submitted,long now) {
+        var response=client.orderHistory(account,100,null);
+        if(!response.success() || response.body()==null) throw new IllegalStateException("Order history unavailable");
+        var root=response.body();
+        var data=root.has("data")?root.path("data"):root;
+        var rows=data.has("orders")?data.path("orders"):data;
+        if(!rows.isArray() || rows.size()>=100 || root.path("has_next").asBoolean() || root.path("has_more").asBoolean()
+                || data.path("has_next").asBoolean() || data.path("has_more").asBoolean())
+            throw new IllegalStateException("Incomplete order history");
+        var contract=OptionContract.parse(t.plan().symbol());
+        JsonNode buy=null,sell=null;
+        for(var row:rows) {
+            String symbol=row.path("symbol").asText("").replace(" ","");
+            if(!symbol.equals(contract.underlying()) && !symbol.equals(t.plan().symbol())) continue;
+            if(!"OPTION".equals(row.path("instrument_type").asText())
+                    || !"FILLED".equals(row.path("status").asText(row.path("order_status").asText()))) continue;
+            if(filledTime(row)<submitted) continue;
+            if(row.hasNonNull("account_id") && !account.equals(row.path("account_id").asText()))
+                throw new IllegalStateException("Wrong account");
+            if(!symbol.equals(t.plan().symbol()) || row.has("legs")) {
+                var leg=singleOption(row,contract,"strike_price");
+                if(!row.path("side").asText().equals(leg.path("side").asText()) || !one(leg,"quantity","total_quantity"))
+                    throw new IllegalStateException("Ambiguous option leg");
+            }
+            String id=row.path("order_id").asText("");
+            String clientId=row.path("client_order_id").asText("");
+            if(id.isBlank() || !one(row,"quantity","total_quantity") || !one(row,"filled_quantity","filled_qty")
+                    || fillPrice(row)==null || fillPrice(row).signum()<=0 || filledTime(row)>now)
+                throw new IllegalStateException("Incomplete fill");
+            if(buy==null && "BUY_TO_OPEN".equals(row.path("position_intent").asText("BUY_TO_OPEN")) && entry.id().equals(id) && t.entry().equals(clientId)
+                    && "BUY".equals(row.path("side").asText()) && entry.average().compareTo(fillPrice(row))==0) buy=row;
+            else if(sell==null && "SELL".equals(row.path("side").asText())
+                    && "SELL_TO_CLOSE".equals(row.path("position_intent").asText("SELL_TO_CLOSE"))
+                    && "NORMAL".equals(row.path("combo_type").asText("NORMAL"))
+                    && !id.equals(entry.id()) && !id.equals(bracket.target().id()) && !id.equals(bracket.stop().id())
+                    && !List.of(t.entry(),t.target(),t.stop()).contains(clientId)
+                    && !t.group().equals(row.path("client_combo_order_id").asText())) sell=row;
+            else throw new IllegalStateException("Conflicting executions");
+        }
+        if(buy==null || sell==null || filledTime(sell)<filledTime(buy))
+            throw new IllegalStateException("Unverified external closure");
+        return new ExternalFill(entry.id(),sell.path("order_id").asText(),sell.path("execution_id").asText(""),
+                filledTime(buy),filledTime(sell),fillPrice(sell));
+    }
+
     /** Require a unique, signed, exact OCC match before sending a closing order. */
     int held(Ticket ticket) {
         var response=client.positions(account,100,null);

@@ -17,7 +17,14 @@ final class OptionReport {
         var c=com.trading.option.OptionContract.parse(symbol);
         return c.underlying()+" $"+c.strike().stripTrailingZeros().toPlainString()+" "+c.type()+" "+c.expiry();
     }
+    private static String execution(OptionLedger.State state,OptionLedger.Trade trade) {
+        var fill=state.externalFills.get(trade.ticket().entry());
+        if(fill==null) return "";
+        return "<br><em>"+escape("Full · 1 contract · "+(fill.closed()-fill.opened())+"s · Orders "
+                +fill.entryOrder()+" / "+fill.exitOrder()+(fill.execution().isBlank()?"":" · Fill "+fill.execution()))+"</em>";
+    }
     static String setup(String key) {
+        if(key.contains("-orb-")) return "Play 5 · ORB "+(key.contains("-retest-")?"retest":"continuation");
         if(key.contains("-fresh-")) return "Fresh Supertrend breakout";
         if(key.contains("-wick-")) return "Whack-a-Mole 5M";
         if(key.contains("-reversal-")) return "Reversal";
@@ -122,7 +129,7 @@ final class OptionReport {
             .append("</td><td>").append(escape(setup(t.signal()))).append("</td><td>").append(dollars(t.entry()))
             .append("<br><em>").append(time(t.opened()).substring(11)).append("</em></td><td>").append(dollars(t.exit()))
             .append("<br><em>").append(time(t.closed()).substring(11)).append("</em></td><td>").append(dollars(t.exit().subtract(t.entry())))
-            .append("</td><td>").append(escape(t.reason()))
+            .append("</td><td>").append(escape(t.reason())).append(execution(s,t))
             .append("</td><td class='").append(t.pnl().signum()<0?"loss":"gain").append("'>").append(dollars(t.pnl())).append("</td></tr>");
         return out.append("</tbody></table></div><p>One contract per trade. Results exclude fees. Drawdown uses sampled equity. Saved session snapshot.</p></main></html>").toString();
     }

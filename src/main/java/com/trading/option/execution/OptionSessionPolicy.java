@@ -36,6 +36,14 @@ final class OptionSessionPolicy {
         result.put("symbols",String.join(",",limits.symbols));
         result.put("nextDayEligible",String.join(",",limits.nextDay));
         result.put("setups",String.join(",",limits.setups));
+        result.put("rangeGate",String.valueOf(limits.rangeGate));
+        result.put("rangeMinutes",String.valueOf(limits.rangeMinutes));
+        result.put("confirmationMinutes",String.valueOf(limits.confirmationMinutes));
+        result.put("stLevels",String.valueOf(limits.levels));
+        result.put("stExits",String.valueOf(limits.levelExits));
+        result.put("stFrames",limits.frames.toString());
+        result.put("minRewardRisk",limits.rewardRisk.toPlainString());
+        result.put("externalClosures",String.valueOf(limits.reconcileExternal));
         result.put("start",limits.start.toString());
         result.put("roll",research?"OFF":rules.roll().toString());
         result.put("goal",research?"OFF":rules.goal().toPlainString());

@@ -25,7 +25,7 @@ final class JournalPage {
         for(var p:state.positions.values()) {
             var plan=p.active.plan();
             var mark=p.riskPrice();
-            var status=p.flatten?"Closing":p.fill==null?"Pending":p.pendingStop!=null?"Stop update pending":"Open";
+            var status=p.review?"Reconciliation pending":p.flatten?"Closing":p.fill==null?"Pending":p.pendingStop!=null?"Stop update pending":"Open";
             var unrealized=p.fill==null || mark==null?"—":dollars(mark.subtract(p.fill).movePointRight(2));
             rows.append("<tr>");
             for(var cell:List.of(label(plan.symbol()),status,p.fill==null?"Limit "+dollars(plan.limit()):dollars(p.fill),

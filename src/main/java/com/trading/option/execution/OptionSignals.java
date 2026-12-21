@@ -164,6 +164,10 @@ final class OptionSignals {
         return evaluate(symbol,bars,wick,ema20Entry,OptionLimits.DEFAULT);
     }
     static Signal evaluate(String symbol,List<Candle> bars,Instant wick,boolean ema20Entry,OptionLimits limits) {
+        return evaluate(symbol,bars,wick,ema20Entry,limits,null,false);
+    }
+    static Signal evaluate(String symbol,List<Candle> bars,Instant wick,boolean ema20Entry,OptionLimits limits,
+                           String orb,boolean rejection) {
         int n=bars.size()-1;
         if (n<60) return null;
         var b=bars.get(n);
@@ -197,8 +201,10 @@ final class OptionSignals {
                 || b.close().compareTo(slow[n])<=0 || bars.get(n-1).close().compareTo(slow[n-1])<=0) return null;
         var at=bars.get(flip).timestamp();
         var setup=SetupEvaluator.classify(wick!=null, bars, slow, flip, cross);
+        if(wick==null && orb!=null && limits.setups.contains("orb")) setup="orb";
+        else if(wick==null && rejection && limits.setups.contains("reversal")) setup="reversal";
         if (!limits.setups.contains(setup)) return null;
-        String key=setup+"-"+(wick!=null ? wick : at);
+        String key=setup+"-"+(setup.equals("orb")?orb:(wick!=null ? wick : at));
         var limit=ema20Entry ? entryLimit(slow[n],b.close()) : b.close();
         if(limit==null || limit.compareTo(st.get(n).supertrend())<=0) return null;
         return new Signal(symbol,symbol+"-"+key,limit,volume,time,at);

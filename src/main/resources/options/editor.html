@@ -105,6 +105,17 @@ const groups=[
  ['next-day-eligible','Next-day fallback symbols','If today has no expiry, allow tomorrow’s listed expiry for these symbols. Leave blank for none. After a guarded rollover, all symbols use the next listed expiry.'],
  ['setups','Enabled setups'],
  ['max-otm','OTM strikes beyond ATM','0–20']],
+ ['Opening range · Eastern',
+ ['range-gate','Restrict all plays to outside the range','Play 5 always enforces this gate. CALL above the high, PUT below the low.'],
+ ['range-minutes','Opening range (minutes)','1–60 from 09:30'],
+ ['confirmation-minutes','Play 5 confirmation (minutes)','1–30, must divide the range. Option checks remain M1.']],
+ ['Underlying Supertrend · 7/3',
+ ['st-levels','Check levels before entry','Wait for source closes and M1 confirmation on continuations.'],
+ ['st-frames','Timeframes in minutes','Include 1. Each value must divide 60.'],
+ ['min-reward-risk','Minimum stock reward / risk','Distance to opposing level divided by distance to M1 ST'],
+ ['st-exits','Exit profitable trades on confirmed rejection','Also raises the stop to at least entry when room runs out or M1 lags. Independent of the entry filter.']],
+ ['Broker reconciliation',
+ ['external-closures','Reconcile verified external closes','Only exact single-contract fills. Unclear holdings block entries.']],
  ['Portfolio limits',
  ['paper-guardrails','Apply guardrails in paper mode','No effect on live or sandbox'],
  ['initial-balance','New journal balance ($)','Existing balances carry forward'],
@@ -122,8 +133,8 @@ const groups=[
  ['fresh-stock-stop','Fresh breakout stock stop'],['auto-distance','Apply gap limits to auto entries'],
  ['max-entry-gap-pct','Wait above gap (%)'],['skip-gap-pct','Skip above gap (%)']],
  ['Automatic entry filters',
- ['min-stock-adx','Minimum stock M5 ADX (14)','Fresh, Reversal and Continuation. Range 0–100. 0 disables.'],
- ['require-new-flip-after-loss','Require new flip after losing stop','Applies to Fresh and Continuation across strikes on the same underlying and side.']],
+ ['min-stock-adx','Minimum stock M5 ADX (14)','Fresh, Reversal, Continuation and ORB. Range 0–100. 0 disables.'],
+ ['require-new-flip-after-loss','Require new flip after losing stop','Applies to Fresh, Continuation and ORB across strikes on the same underlying and side.']],
  ['Data & volume',
  ['max-quote-age-ms','Quote age limit (ms)'],['min-active-bars','Active bars out of 15'],['min-volume-15m','15-bar volume'],
  ['min-volume-1m','Latest minute volume'],['min-relative-volume','Relative volume (×)']]];
@@ -135,7 +146,7 @@ for(const [title,...fields] of groups){
    const block=document.createElement('fieldset');block.className='setup-list';
    const legend=document.createElement('legend');legend.textContent=label;block.append(legend);
    const enabled=state.values.setups.toLowerCase().split(',').map(s=>s.trim());
-   for(const [id,name] of [['fresh','Fresh Breakout'],['reversal','Reversal'],['continuation','Continuation'],['wick','Whack-a-Mole']]){
+   for(const [id,name] of [['fresh','Fresh Breakout'],['reversal','Reversal'],['continuation','Continuation'],['wick','Whack-a-Mole'],['orb','Play 5 · Opening range breakout']]){
     const item=document.createElement('label'),check=document.createElement('input');
     check.type='checkbox';check.name='setups';check.value=id;check.checked=enabled.includes(id);
     item.append(check,name);block.append(item);
@@ -149,12 +160,12 @@ for(const [title,...fields] of groups){
    block.addEventListener('change',explain);block.append(note);explain();box.append(block);continue;
   }
   const row=document.createElement('label');row.textContent=label;
-  const value=state.values[key],flag=['paper-guardrails','fresh-stock-stop','auto-distance','require-new-flip-after-loss'].includes(key);
+  const value=state.values[key],flag=['range-gate','st-levels','st-exits','external-closures','paper-guardrails','fresh-stock-stop','auto-distance','require-new-flip-after-loss'].includes(key);
   const field=document.createElement(flag?'select':'input');field.name=key;
   if(flag){field.add(new Option('On','true'));field.add(new Option('Off','false'))}
   else if(['entry-start','roll-time','entry-end','exit-time'].includes(key))field.type='time';
-  else if(!['symbols','next-day-eligible','setups','protection-steps'].includes(key)){
-   field.type='number';field.min='0';field.step=['initial-balance','daily-profit-goal','daily-max-drawdown','daily-loss-limit','min-premium','max-premium','min-relative-volume'].includes(key)||key.endsWith('-pct')?'0.01':'1';
+  else if(!['st-frames','symbols','next-day-eligible','setups','protection-steps'].includes(key)){
+   field.type='number';field.min='0';field.step=['min-reward-risk','initial-balance','daily-profit-goal','daily-max-drawdown','daily-loss-limit','min-premium','max-premium','min-relative-volume'].includes(key)||key.endsWith('-pct')?'0.01':'1';
   }else row.className='wide';
   field.required=key!=='next-day-eligible';field.value=flag?value.toLowerCase():value;
   row.append(field);if(hint){const note=document.createElement('span');note.textContent=hint;row.append(note)}

@@ -42,6 +42,35 @@ class OptionLifecycleTest {
         when(broker.held(t)).thenReturn(1);
         orders("WORKING","WORKING");
     }
+    @Test void externalCloseWaitsForEvidenceAndBothCancelsAcrossRestart() throws Exception {
+        var rules=OptionEngine.Rules.from(k->"external-closures".equals(k)?"true":null);
+        book.state.configure(rules,java.time.LocalTime.of(16,0));
+        when(broker.held(t)).thenReturn(0);
+        assertThrows(IllegalStateException.class,()->engine.reconcile(140,false,true,true,()->null));
+        assertTrue(book.state.entriesHalted());
+        verify(broker,never()).cancelLeg(any());
+        var fill=new ExternalFill("entry","sale","exec",110,130,new BigDecimal("1.35"));
+        when(broker.externalFill(eq(t),any(),any(),anyLong(),anyLong())).thenReturn(fill);
+        engine.reconcile(141,false,true,true,()->null);
+        verify(broker).cancelLeg(t.target());
+        restart();
+        assertTrue(book.state.entriesHalted());
+        book.state.configure(rules,java.time.LocalTime.of(16,0));
+        orders("CANCELLED","WORKING");
+        engine.reconcile(142,false,true,true,()->null);
+        verify(broker).cancelLeg(t.stop());
+        orders("CANCELLED","CANCELLED");
+        engine.reconcile(143,false,true,true,()->null);
+        restart();
+        assertTrue(book.state.positions.isEmpty());
+        assertEquals(1,book.state.trades.size());
+        assertEquals(fill,book.state.externalFills.get(t.entry()));
+        assertEquals("Manual broker closure",book.state.trades.get(0).reason());
+        assertEquals(35,book.state.realized().intValueExact());
+        assertTrue(OptionReport.html(book.state).contains("Full · 1 contract · 20s"));
+        verify(broker,never()).closeLong(any(),any());
+    }
+
     @Test void liveCanEnterThirdTradeAfterRestart() throws Exception {
         book.state.mode="LIVE";
 

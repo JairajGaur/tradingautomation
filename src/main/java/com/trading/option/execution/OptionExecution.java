@@ -187,13 +187,14 @@ final class OptionExecution extends OptionEngine {
         require(cfg.stopReplaceEnabled() && !halted());
         try (var book=ledger(id)) {
             var t=active(book,symbol);
-            require(!slot(book,symbol).flatten && slot(book,symbol).pendingStop==null);
+            require(!slot(book,symbol).review && !slot(book,symbol).flatten && slot(book,symbol).pendingStop==null);
             var last=lastBar();
             cache.clear(); clearChains();
             var next=nextStop(slot(book,symbol),last);
             require(cache.get(symbol).stream().anyMatch(c->last.equals(c.timestamp()) && c.close().compareTo(next)>0));
             require(last.equals(lastBar()));
             var broker=new WebullOptionOrders(client,id);
+            if(rules.limits().reconcileExternal) require(broker.held(t)==1);
             var before=broker.snapshot(t);
             broker.check(t,before);
             require(next.compareTo(before.stop().price())>0 && next.compareTo(t.plan().target())<0);
