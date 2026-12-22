@@ -49,7 +49,7 @@ final class ReplayTrace {
                 directions.get(start.minusSeconds(60)),quarter.get(0).open(),quarter.stream().map(Candle::high).max(BigDecimal::compareTo).orElseThrow(),
                 quarter.get(quarter.size()-1).close(),start.plusSeconds(1200).atZone(et).toLocalTime());
         var nearby=OptionContract.nearby(chain,"SPY",OptionContract.parse(chain.get(0)).expiry(),
-                OptionContract.Type.CALL,spot,cfg.depth).stream().map(OptionContract::occSymbol).toList();
+                OptionContract.Type.CALL,spot,cfg.depth,cfg.itm).stream().map(OptionContract::occSymbol).toList();
         System.out.printf("SPY %s bars=%d spot=%s ema600=%s side=%d break=%s M15=%s ADX=%s range=%s calls=%s%n",
                 last,stock.size(),spot,EmaCalculator.calculate(stock.stream().map(Candle::close).toList(),600),
                 OptionSignals.eligibleSide(stock,new HashMap<>()),OptionSignals.confirmedBreak(stock),

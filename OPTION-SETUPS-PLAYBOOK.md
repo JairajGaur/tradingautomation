@@ -42,7 +42,7 @@ The current roots are SPY, QQQ, IWM, SPCX, TSLA and NVDA. Each position is one l
 | Check | Guarded journal rule |
 |---|---|
 | Expiry | Prefer a listed same-day expiry before rollover. SPCX, TSLA and NVDA may use the next calendar day when today's expiry is unavailable. At rollover use the next listed expiry. |
-| Price and depth | ATM plus up to 2 OTM strikes per side. Premium from $0.20 through $2.00 inclusive. Offline replay exceptions appear below. |
+| Price and depth | ATM plus up to 2 OTM strikes per side (`max-otm`). Optional `itm-strikes` (0–2, per side, default 0) also scans that many in-the-money strikes inside ATM, for example the 727 call with SPY at 727.62. The history archive always stores 2 ITM strikes per side, so any setting replays. Premium from $0.20 through $2.00 inclusive. Offline replay exceptions appear below. |
 | History | At least 61 completed option M1 bars. The latest 15 must be consecutive. Missing minutes stay missing. |
 | Liquidity | At least 12 active bars and 100 contracts over the latest 15 minutes. Latest volume must be at least 10 and strictly greater than the 15-bar average times the relative-volume multiplier, currently 1. |
 | Entry ST(7,3) | Latest two bars UP, latest line strictly higher than the prior line. Current close strictly above the latest flip candle high. |

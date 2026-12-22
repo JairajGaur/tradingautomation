@@ -26,6 +26,8 @@ public record OptionContract(
         Moneyness moneyness
 ) {
 
+    /** Upper bound for the journal's itm-strikes. The history archive always stores this many, so any setting replays. */
+    public static final int MAX_ITM_STRIKES = 2;
     /** Nearest listed strike (higher on ties), then walk outwards on this side only. */
     public static java.util.List<OptionContract> nearby(java.util.List<String> symbols, String root,
             LocalDate date, Type side, BigDecimal spot, int depth) {

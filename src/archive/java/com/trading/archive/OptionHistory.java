@@ -16,12 +16,15 @@ import static com.trading.archive.StockHistory.ET;
 final class OptionHistory {
     // The closest listed strike is ATM even when the spot lies between two strikes.
     // Walk actual strikes rather than assuming every root has a fixed interval.
+    static final int OTM_STRIKES = 3;
+    /** Contracts in a complete daily selection: ITM, ATM and OTM strikes on both sides. */
+    static final int COMPLETE = 2 * (OptionContract.MAX_ITM_STRIKES + 1 + OTM_STRIKES);
     static List<String> select(String root, BigDecimal open, List<String> chain) {
         if (chain.isEmpty()) return List.of();
         var expiry = OptionContract.parse(chain.get(0)).expiry();
         var selected = new ArrayList<String>();
         for (var side : OptionContract.Type.values()) {
-            OptionContract.nearby(chain, root, expiry, side, open, 3).stream()
+            OptionContract.nearby(chain, root, expiry, side, open, OTM_STRIKES, OptionContract.MAX_ITM_STRIKES).stream()
                     .map(OptionContract::occSymbol).forEach(selected::add);
         }
         return selected;
@@ -58,7 +61,7 @@ final class OptionHistory {
                 failures++;
                 continue;
             }
-            if (selection.size() != 8) failures++;
+            if (selection.size() != COMPLETE) failures++;
             if (!selection.isEmpty()) db.saveSelection(root,day,open.get(),selection);
             contracts.addAll(selection);
             System.out.println(root+" "+day+" contracts="+selection.size());

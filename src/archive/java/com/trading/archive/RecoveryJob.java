@@ -64,7 +64,7 @@ final class RecoveryJob {
         var contracts=new ArrayList<String>();
         for (var root : roots) {
             var selected=db.selection(root,day);
-            if (selected.size()!=8) {
+            if (selected.size()!=OptionHistory.COMPLETE) {
                 var open=db.read(root,"M1",day,day).stream()
                         .filter(c -> c.timestamp().atZone(ET).toLocalTime().equals(LocalTime.of(9,30)))
                         .map(Candle::open).findFirst();
@@ -83,7 +83,7 @@ final class RecoveryJob {
                 }
                 if (!selected.isEmpty()) db.saveSelection(root,day,open.get(),selected);
             }
-            if (selected.size()!=8) {
+            if (selected.size()!=OptionHistory.COMPLETE) {
                 System.err.println(day+" incomplete strike selection "+root);
                 ok=false;
             }

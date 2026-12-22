@@ -38,7 +38,7 @@ public final class ReplayHistory {
             var time=bar.timestamp().atZone(ET).toLocalTime();
             if(time.isBefore(LocalTime.of(9,30)) || !time.isBefore(LocalTime.of(16,0))) continue;
             for(var side:OptionContract.Type.values()) {
-                for(var contract:OptionContract.nearby(chain,root,expiry,side,bar.close(),depth))
+                for(var contract:OptionContract.nearby(chain,root,expiry,side,bar.close(),depth,OptionContract.MAX_ITM_STRIKES))
                     result.add(contract.occSymbol());
             }
         }
@@ -76,7 +76,7 @@ public final class ReplayHistory {
                             .findFirst().orElseThrow().open();
                     var chain=source.exactChain(root,expiry);
                     var selected=ladder(root,expiry,chain,db.read(root,"M1",day,day),10);
-                    if(selected.size()<22) {
+                    if(selected.size()<2*(10+1+OptionContract.MAX_ITM_STRIKES)) {
                         System.err.println("No complete listed selection "+root+" "+expiry);
                         continue;
                     }
