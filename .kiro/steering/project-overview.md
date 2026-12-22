@@ -191,6 +191,8 @@ The archive-only plan override uses an unreachable bracket target for the
 trailing-only run and verifies that every archived option high is below it. A
 premium that cannot represent the 20% stop on a cent tick is rejected. Both
 profiles retain normal session exits, with no paper affordability or risk halts.
+Set `ARCHIVE_PAPER_SYMBOLS=SPY` (or a comma-separated symbol list) to restrict
+an isolated replay without editing the saved journal universe.
 
 ### Opt-in opening range, Supertrend and reconciliation
 

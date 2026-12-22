@@ -99,6 +99,18 @@ class ReplaySettingsTest {
         assertThrows(IllegalStateException.class,()->load(setup("PREVIEW")));
     }
 
+    @Test void symbolOverrideIsExclusiveToTheTemporaryReplay() throws Exception {
+        var env=setup("PAPER");
+        var source=Files.createDirectory(dir.resolve("paper"));
+        var file=source.resolve("strategy-overrides.json");
+        var saved=json.writeValueAsBytes(Map.of("symbols","SPY,QQQ"));
+        Files.write(file,saved);
+        env.getPropertySources().addFirst(new MapPropertySource("replay",Map.of("ARCHIVE_PAPER_SYMBOLS","SPY")));
+        assertEquals(List.of("SPY"),load(env).rules.limits().symbols);
+        assertArrayEquals(saved,Files.readAllBytes(file));
+        assertFalse(Files.exists(source.resolve("session.json")));
+    }
+
     @Test void explicitExpiryIsExclusiveAndLeavesNormalRollAlone() {
         var session=LocalDate.of(2026,11,6);
         var next=session.plusDays(3);

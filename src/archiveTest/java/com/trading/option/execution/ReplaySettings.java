@@ -100,6 +100,8 @@ final class ReplaySettings {
             }
             default -> throw new IllegalArgumentException("Unknown comparison profile");
         }
+        var replaySymbols=env.getProperty("ARCHIVE_PAPER_SYMBOLS");
+        if(replaySymbols!=null) values.put("symbols",replaySymbols);
         // Broker journals enforce guardrails even when the paper-only checkbox is off.
         var effective=policy.policy();
         boolean guarded=profile.equals("standard")?"GUARDED".equals(effective.get("policy"))
