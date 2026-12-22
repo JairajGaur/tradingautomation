@@ -65,11 +65,11 @@ document.querySelector('#refresh').onclick=()=>location.reload();
 function protectionEditor(initial){
  const box=document.createElement('fieldset');
  box.className='protection';
- box.innerHTML='<legend>Progressive profit protection</legend><p>Percentages are measured from the option fill. A 0% floor means breakeven before costs. A tighter stop stays in place.</p><div class="step-grid"><strong>Gain trigger (%)</strong><strong>Stop floor (%)</strong><strong>Example · $1 entry</strong><span></span></div><div class="steps"></div><button type="button" class="secondary">+ Add step</button> <span role="status"></span>';
+ box.innerHTML='<legend>Progressive profit protection</legend><p>Percentages are measured from the option fill. A 0% floor means breakeven before costs; a negative floor such as -10% tightens the initial stop without reaching breakeven. A tighter stop stays in place.</p><div class="step-grid"><strong>Gain trigger (%)</strong><strong>Stop floor (%)</strong><strong>Example · $1 entry</strong><span></span></div><div class="steps"></div><button type="button" class="secondary">+ Add step</button> <span role="status"></span>';
  const rows=box.querySelector('.steps'),note=box.querySelector('[role=status]');
  function update(){
   const values=[];
-  let gain=0,floor=-1;
+  let gain=0,floor=-100;
   for(const row of rows.children){
    const [a,b]=row.querySelectorAll('input');
    const x=a.valueAsNumber,y=b.valueAsNumber;
@@ -85,7 +85,7 @@ function protectionEditor(initial){
  }
  function add(pair){
   const row=document.createElement('div');row.className='step-grid';
-  row.innerHTML='<input aria-label="Gain trigger (%)" type="number" min="1" max="100000" required><input aria-label="Stop floor (%)" type="number" min="0" max="99999" required><span></span><button class="secondary" type="button">Remove</button>';
+  row.innerHTML='<input aria-label="Gain trigger (%)" type="number" min="1" max="100000" required><input aria-label="Stop floor (%)" type="number" min="-99" max="99999" required><span></span><button class="secondary" type="button">Remove</button>';
   const inputs=row.querySelectorAll('input');
   inputs.forEach((input,i)=>input.value=pair[i]);
   row.querySelector('button').onclick=()=>{row.remove();update()};

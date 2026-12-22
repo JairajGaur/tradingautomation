@@ -199,7 +199,8 @@ final class OptionLimits {
     private static List<Step> parseSteps(String value) {
         if(value.equalsIgnoreCase("OFF")) return List.of();
         var result=new ArrayList<Step>();
-        int last=0,floor=-1;
+        // Floors are percentages of the fill and may start below entry, e.g. 10/-10 raises a -20% stop to -10%.
+        int last=0,floor=-100;
         for(String item:value.split(",",-1)) {
             var parts=item.trim().split("/",-1);
             if(parts.length!=2) throw new IllegalArgumentException("Expected gain/lock");

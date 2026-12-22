@@ -124,7 +124,8 @@ Stock ST(7,3) uses completed source candles. Default frames are M1, M5, M15, M30
 | Pending order | Entry timeout defaults to 60 seconds. A cancellation request is supervised until the outcome is known. |
 | Initial stop | Option ST(7,2) × 0.95, rounded down to cents. The default buffer is 5%. |
 | Target | Entry limit × 1.50, rounded up to cents. |
-| Trailing protection | Raise the stop when the buffered ST line or progressive lock is tighter. At +20%, +30% and +40% premium gains the default locks are entry, +10% and +20% respectively. Never lower the stop. |
+| Trailing protection | `protection-steps` (gain/floor pairs, floors may be negative, e.g. `10/-10,20/0,30/10,40/20`). |
+| Trailing protection (default) | Raise the stop when the buffered ST line or progressive lock is tighter. At +20%, +30% and +40% premium gains the default locks are entry, +10% and +20% respectively. Never lower the stop. |
 | Maximum hold | `max-hold-minutes` defaults to 30. The guarded lifecycle counts from submission, including time awaiting a fill. |
 | Daily profit | $250 realized gross profit halts new entries and requests pending-entry cancellation. Filled positions retain normal management. |
 | Daily drawdown | A $100 decline from peak sampled strategy equity, including unrealized P&L, latches the session halt. With liquidation enabled, cancel pending entries and supervise exits for all tracked positions. Realized loss can exceed the trigger. |
