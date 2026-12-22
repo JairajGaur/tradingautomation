@@ -28,7 +28,7 @@ final class OptionLimits {
     final boolean requireNewFlipAfterLoss;
     final int dailyTrades,lossStreak;
     final BigDecimal dailyLoss;
-    final int depth,positions,holdMinutes,quoteAge,active,minVolume,lastVolume,paperExitMinutes,orderSeconds;
+    final int depth,positions,holdMinutes,quoteAge,active,minVolume,lastVolume,paperExitMinutes,orderSeconds,lateRetries;
     final BigDecimal initial,minPremium,maxPremium,target,buffer,waitGap,skipGap,relativeVolume;
     record Step(int gain,int lock) {}
     final List<Step> steps;
@@ -168,6 +168,8 @@ final class OptionLimits {
         lastVolume=config.number("min-volume-1m",10,1,Integer.MAX_VALUE);
         paperExitMinutes=config.number("research-exit-minutes",1,1,209);
         orderSeconds=config.number("entry-timeout-seconds",60,1,60);
+        // Rescans of the same bar while the stock or a strike is missing its latest minute. 0 disables.
+        lateRetries=config.number("late-bar-retries",3,0,6);
         initial=config.decimal("initial-balance","1000");
         minPremium=config.decimal("min-premium","0.20");
         maxPremium=config.decimal("max-premium","2.00");

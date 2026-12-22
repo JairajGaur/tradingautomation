@@ -217,6 +217,20 @@ public class OptionBarDataManager {
     // A successful batch may still be missing completed minutes. Retry selected
     // strikes together once, sharing the recovery budget with individual readers.
     public void recoverEntryMinutes(List<String> symbols, Instant last) {
+        recoverEntryMinutes(symbols, last, false);
+    }
+
+    /**
+     * Same repair as {@link #recoverEntryMinutes(List, Instant)} but not limited to one attempt
+     * per contract per minute. The broker can publish a just-closed minute several seconds after
+     * the first scan, so the engine calls this on bounded rescans of the same bar. The caller owns
+     * the retry budget; fetches stay behind the shared rate limiter.
+     */
+    public void recoverLateMinutes(List<String> symbols, Instant last) {
+        recoverEntryMinutes(symbols, last, true);
+    }
+
+    private void recoverEntryMinutes(List<String> symbols, Instant last, boolean late) {
         long boundary = currentBoundary("M1");
         if (last.getEpochSecond() + 60 != boundary) return;
         // No full RTH window exists during the first fourteen completed minutes.
@@ -230,7 +244,7 @@ public class OptionBarDataManager {
             if (old == null || old.boundary() != boundary || old.bars().size() < 61
                     || completeWindow(old.bars(), last)) continue;
             synchronized (key.intern()) {
-                if (java.util.Objects.equals(recoveryBoundary.put(key, slot), slot)) continue;
+                if (java.util.Objects.equals(recoveryBoundary.put(key, slot), slot) && !late) continue;
             }
             pending.put(symbol, old);
             if (pending.size() == MAX_BATCH_SYMBOLS) break;

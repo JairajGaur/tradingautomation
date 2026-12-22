@@ -111,6 +111,7 @@ app:
     min-volume-1m: "${OPTIONS_MIN_VOLUME_1M:10}"
     research-exit-minutes: "${OPTIONS_RESEARCH_EXIT_MINUTES:1}"
     entry-timeout-seconds: "${OPTIONS_ENTRY_TIMEOUT_SECONDS:60}"
+    late-bar-retries: "${OPTIONS_LATE_BAR_RETRIES:3}"  # rescans of one bar while its latest minute is still missing; 0 = off
     initial-balance: "${OPTIONS_INITIAL_BALANCE:1000}"
     min-premium: "${OPTIONS_MIN_PREMIUM:0.20}"
     max-premium: "${OPTIONS_MAX_PREMIUM:2.00}"

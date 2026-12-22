@@ -20,7 +20,7 @@ The ADX threshold defaults to 20. Setting it to zero disables the filter. ORB al
 
 ## How to trace a missed entry
 
-1. Check session eligibility, available history and the selected expiry. The engine evaluates completed bars once per minute. A missing latest bar can rule out a symbol before its strategy is evaluated.
+1. Check session eligibility, available history and the selected expiry. The engine evaluates completed bars once per minute. A missing latest bar can rule out a symbol before its strategy is evaluated. If the stock or a strike has not yet published the just-closed minute, the engine rescans the same bar up to `late-bar-retries` times (default 3, until 45 seconds into the minute) and acts only on signals the earlier pass did not see. A scan missed entirely, such as a sleeping Mac, is not back-filled.
 2. Check the stock side and, if enabled, the opening range. A stock rejection here can prevent the scanner from requesting option bars.
 3. Check the exact contract, recent volume, option ST and EMA rules. For both directions the purchased **option premium** must show bullish momentum.
 4. Check the setup classification, enabled plays, ADX and re-entry rules. A label alone does not guarantee an executable plan.

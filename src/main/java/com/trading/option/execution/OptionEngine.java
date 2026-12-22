@@ -398,9 +398,16 @@ abstract class OptionEngine {
     boolean includeSetup(OptionSignals.Signal signal) { return true; }
 
     volatile Map<String,String> lastScan=Map.of();
+    // Same-bar rescans. The broker can publish a just-closed minute seconds after the first scan.
+    // Only signals not seen earlier for this bar are acted on, so a rescan never repeats an entry.
+    private static final int LATE_RETRY_UNTIL_SECOND=45, LATE_RETRY_SPACING_SECONDS=10;
+    private long lateBar, lateAt;
+    private int lateTries, lateMissing, lateGaps;
+    private boolean lateRescan;
+    private final Set<String> lateKeys=new HashSet<>();
     private List<OptionSignals.Signal> scan(Instant last, OptionLedger.State state) {
         var signals=new ArrayList<OptionSignals.Signal>();
-        int before=state.gaps, shortHistory=0, missingMinute=0;
+        int before=state.gaps, shortHistory=0, missingMinute=0, late=0;
         var day=LocalDate.now(clock);
         var diagnostics=new LinkedHashMap<String,String>();
         diagnostics.put("bar",last.atZone(clock.getZone()).toLocalDateTime().toString());
@@ -412,6 +419,7 @@ abstract class OptionEngine {
                 try {
                     var expiry=selectedExpiry(etf,day);
                     if(expiry==null || expired(expiry)) {diagnostics.put(label,"Expiry unavailable");continue;}
+                    if(bars(etf).stream().noneMatch(c->last.equals(c.timestamp()))) late++;
                     var stock=completed(bars(etf),last,limits.stockEma?600:1);
                     var spot=stock.get(stock.size()-1).close();
                     require(spot.signum()>0);
@@ -437,9 +445,11 @@ abstract class OptionEngine {
                     java.util.function.Consumer<String> reject=reason->reasons.merge(reason,1,Integer::sum);
                     var nearby=com.trading.option.OptionContract.nearby(symbols(etf,expiry),etf,expiry,type,spot,limits.depth);
                     if (nearby.isEmpty()) state.gaps++;
-                    if(market!=null) market.prefetch(nearby.stream()
-                            .map(com.trading.option.OptionContract::occSymbol)
-                            .filter(symbol->!cache.containsKey(symbol)).toList(),last);
+                    if(market!=null) {
+                        var wanted=nearby.stream().map(com.trading.option.OptionContract::occSymbol)
+                                .filter(symbol->!cache.containsKey(symbol)).toList();
+                        if(lateRescan) market.prefetchLate(wanted,last); else market.prefetch(wanted,last);
+                    }
                     for (var contract : nearby) {
                         String symbol=contract.occSymbol();
                         List<Candle> raw;
@@ -448,7 +458,10 @@ abstract class OptionEngine {
                         if (raw.size()<61 || raw.stream().noneMatch(c->last.equals(c.timestamp()))) {
                             reject.accept("Incomplete history");
                             if(raw.size()<61) shortHistory++;
-                            else missingMinute++;
+                            else {
+                                missingMinute++;
+                                if(raw.stream().anyMatch(c->last.minusSeconds(60).equals(c.timestamp()))) late++;
+                            }
                             state.gaps++;
                             continue;
                         }
@@ -500,6 +513,7 @@ abstract class OptionEngine {
                 } catch(RuntimeException unavailable) { diagnostics.put(label,"Data unavailable");state.gaps++; }
             }
         }
+        lateMissing=late;
         lastScan=Map.copyOf(diagnostics);
         if(market!=null) System.getLogger(OptionEngine.class.getName()).log(System.Logger.Level.INFO,
                 "Options scan finished bar={0} scan={1} gaps={2} shortOptionHistory={3} missingOptionMinute={4}",
@@ -649,17 +663,38 @@ abstract class OptionEngine {
         sampleRiskQuotes(s);
         enforceDrawdown(book,broker,liquidation);
         if(failure!=null) throw failure;
+        boolean rescan=s.scanned==last.getEpochSecond() && lateBar==s.scanned && lateMissing>0
+                && lateTries<rules.limits().lateRetries && now.getSecond()<LATE_RETRY_UNTIL_SECOND
+                && clock.instant().getEpochSecond()-lateAt>=LATE_RETRY_SPACING_SECONDS; // same cadence in live (10s) and paper (2s)
         if(s.entriesHalted() || !entries || !liquidation || !trail || stopped() || !window()
-                || now.getSecond()<5 || s.scanned>=last.getEpochSecond()) return;
+                || now.getSecond()<5 || (s.scanned>=last.getEpochSecond() && !rescan)) return;
         long previous=s.scanned;
         s.scanned=last.getEpochSecond();
-        s.checks++;
+        if(rescan) {
+            s.gaps-=lateGaps; // Count only the latest pass, not every retry of the same bar.
+            lateTries++;
+        } else {
+            s.checks++;
+            lateBar=s.scanned;
+            lateTries=0;
+            lateKeys.clear();
+        }
+        lateRescan=rescan;
+        lateAt=clock.instant().getEpochSecond();
         book.save();
         var log=System.getLogger(OptionEngine.class.getName());
         if(market!=null && previous>0 && s.scanned-previous>60)
             log.log(System.Logger.Level.WARNING,"Options scan interval {0} to {1}, {2} minutes without a scan",
                     Instant.ofEpochSecond(previous),last,(s.scanned-previous)/60-1);
-        var candidates=scan(last,s);
+        if(rescan) log.log(System.Logger.Level.INFO,"Options rescan {0}/{1} bar={2}: {3} still missing the latest minute",
+                lateTries,rules.limits().lateRetries,last,lateMissing);
+        int gapsBefore=s.gaps;
+        var found=scan(last,s);
+        lateGaps=s.gaps-gapsBefore;
+        lateRescan=false;
+        if(rescan && lateMissing==0) log.log(System.Logger.Level.INFO,"Options rescan {0} recovered all latest minutes for bar={1}",lateTries,last);
+        var candidates=rescan ? found.stream().filter(c->!lateKeys.contains(c.key())).toList() : found;
+        found.forEach(c->lateKeys.add(c.key()));
         for(var candidate:candidates) {
             if(s.alerted.contains(candidate.key())) continue;
             OptionPlan proposed;

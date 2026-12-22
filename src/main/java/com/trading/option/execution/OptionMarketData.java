@@ -35,6 +35,12 @@ final class OptionMarketData {
         options.getBarsBatch(symbols,"M1",1200);
         options.recoverEntryMinutes(symbols,last);
     }
+    // Rescan of the same bar: re-fetch selected strikes whose latest minutes are still missing.
+    void prefetchLate(List<String> symbols, java.time.Instant last) {
+        if (symbols.isEmpty()) return;
+        options.getBarsBatch(symbols,"M1",1200);
+        options.recoverLateMinutes(symbols,last);
+    }
     List<Candle> stockQuarterHours(String root) {
         return stocks.fetchHistoricalBars(root,600,"M15","PRE,RTH,ATH");
     }

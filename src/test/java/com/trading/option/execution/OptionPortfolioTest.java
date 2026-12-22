@@ -45,6 +45,63 @@ class OptionPortfolioTest {
             }
         };
     }
+    /** Test clock that only moves when the test advances it. The engine re-zones its clock to New York. */
+    private static final class MovingClock extends Clock {
+        private final ZoneId zone;
+        private final java.util.concurrent.atomic.AtomicReference<Instant> time;
+        MovingClock(ZoneId zone,java.util.concurrent.atomic.AtomicReference<Instant> time) { this.zone=zone; this.time=time; }
+        @Override public ZoneId getZone() { return zone; }
+        @Override public Clock withZone(ZoneId other) { return new MovingClock(other,time); }
+        @Override public Instant instant() { return time.get(); }
+    }
+    @Test void lateLatestMinuteIsRescannedWithoutCountingANewCheckOrStackingGaps() throws Exception {
+        var base=engine(0,true);
+        var fetches=new java.util.concurrent.atomic.AtomicInteger();
+        var published=new java.util.concurrent.atomic.AtomicBoolean(false);
+        var latest=start.minusSeconds(60);
+        var time=new java.util.concurrent.atomic.AtomicReference<>(base.clock.instant());
+        Clock moving=new MovingClock(ZoneOffset.UTC,time);
+        var late=new TestPaperEngine(moving,directory) {
+            @Override List<String> chain(String root,LocalDate date) { return base.chain(root,date); }
+            @Override boolean listed(String root,LocalDate date) { return base.listed(root,date); }
+            @Override List<Candle> data(String symbol) {
+                var list=new ArrayList<>(base.data(symbol));
+                if(symbol.endsWith("C00100000") && symbol.length()>4) {
+                    fetches.incrementAndGet();
+                    if(!published.get()) list.removeIf(c->c.timestamp().equals(latest)); // broker is late
+                }
+                return list;
+            }
+        };
+        try(var book=new OptionLedger(directory,day,json)) {
+            book.state.mode="PAPER";
+            var broker=new PaperOptionBroker(book.state);
+            late.cycle(book,broker,true,true,true);
+            assertEquals(1,book.state.checks);
+            int stillMissing=book.state.gaps;
+            assertTrue(stillMissing>0);
+            var firstScan=late.lastScan;
+            late.cycle(book,broker,true,true,true);          // too soon: rescans are spaced, not burst
+            assertSame(firstScan,late.lastScan);
+            time.set(time.get().plusSeconds(10));
+            late.cycle(book,broker,true,true,true);          // first rescan, still missing
+            assertEquals(1,book.state.checks);
+            assertEquals(stillMissing,book.state.gaps);      // replaced, not accumulated
+            assertTrue(book.state.positions.isEmpty());      // no signal without the latest minute
+            published.set(true);
+            time.set(time.get().plusSeconds(10));
+            late.cycle(book,broker,true,true,true);          // second rescan, minute published
+            assertEquals(1,book.state.checks);
+            assertEquals(0,book.state.gaps);                 // every late strike recovered
+            assertFalse(book.state.positions.isEmpty());     // the signal is no longer lost
+            var scan=late.lastScan;
+            long scanned=book.state.scanned;
+            late.cycle(book,broker,true,true,true);          // nothing late, so no further scan
+            assertSame(scan,late.lastScan);
+            assertEquals(scanned,book.state.scanned);
+            assertEquals(1,book.state.checks);
+        }
+    }
     @Test void premarketCanBlockAnOtherwiseValidCall() {
         var e=engine(0,true);
         String call="SPCX261218C00100000";
