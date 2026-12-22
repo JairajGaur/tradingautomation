@@ -205,6 +205,25 @@ class OptionJournalTest {
         assertEquals(List.of("fresh","reversal"),engine.rules.limits().put.setups);
     }
 
+    @Test void continuationStockSettingsAreIndependentAndPersist() throws Exception {
+        var store=new JournalSettings(env,folder,engine,policy);
+        store.save(new JournalSettings.Update(store.view().revision(),Map.of(
+                "put-continuation-stock-gate","true","put-continuation-min-stock-adx","0",
+                "put-continuation-frames","3,5,15,30,60","put-continuation-min-agree","3",
+                "put-continuation-st-factor","2","put-continuation-max-pullback-pct","30"),false));
+        var loaded=new JournalSettings(env,folder,engine,policy);
+        var l=engine.rules.limits();
+        assertTrue(l.put.continuationStockGate);
+        assertFalse(l.call.continuationStockGate);
+        assertEquals(3,l.put.continuationAgreement);
+        assertEquals(0,l.put.continuationAdx);
+        assertEquals(20,l.put.minStockAdx);
+        assertEquals("true",policy.policy().get("putContinuationStockGate"));
+        assertEquals("false",policy.policy().get("callContinuationStockGate"));
+        assertThrows(ResponseStatusException.class,()->loaded.save(new JournalSettings.Update(
+                loaded.view().revision(),Map.of("put-continuation-min-agree","2"),false)));
+    }
+
     @Test void liveSaveReloadAndRestore() throws Exception {
         var html=read();
         int start=html.indexOf("const state=")+"const state=".length();

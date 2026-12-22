@@ -155,6 +155,22 @@ selection and valid option signals and stops. Only PUT supports the wick excepti
 A disabled direction blocks entries and cancels pending entries without closing holdings.
 A missing simulated minute leaves the prior protective stop intact.
 
+The optional per-direction **Continuation · stock trend** gate applies only to the
+Continuation option classification. It is off for inherited journals. The opening
+candle of the shortest configured stock timeframe must point in the trade direction,
+and a configurable majority of M3/M5/M15/M30/M60 (three of five by default) must have
+directional opening and latest completed RTH candles with two aligned stock
+Supertrend bars (default 7/2), a favorably sloping line and current price on the proper
+side. Confirmation buckets align from 09:30 ET. Missing or unfinished buckets never
+vote. The current stock must stay on the correct side of its session open. The
+optional maximum retracement defaults to 30% of the favorable excursion from the
+open, checked at each completed M1 close from the earliest possible majority. Zero
+disables the pullback check. Evaluate only with completed data at the signal time,
+reuse the existing M1 and M15 sources, and cache the result per stock/direction for
+the scan. The Continuation-only ADX override defaults to −1 (inherit), 0 bypasses it,
+or enter a separate threshold. Fresh, Reversal, Wick and other existing rules keep
+their original ADX behavior. Option Only and Plain Option bypass stock filters.
+
 For archived comparison set ARCHIVE_PAPER_DAY and ARCHIVE_PAPER_COMPARE=true for
 ArchivePaperTest. Both temporary ledgers start at $1,000. The second enables Fresh,
 Reversal and Continuation for stock-confirmed calls with the stock ORB gate enabled,
@@ -163,6 +179,18 @@ ARCHIVE_PAPER_GUARDRAILS=false runs both in research mode without affordability,
 position limits, rollover or session loss halts. Optional ARCHIVE_PAPER_SELECTIONS
 accepts comma-separated audit or roll selection suffixes. The default single replay
 retains its existing $500 settings.
+
+Set `ARCHIVE_PAPER_TRAILING_COMPARE=true` with the session and optional expiry to
+compare a 50% target against trailing-only exits on identical $1,000 research
+profiles. Both directions use Custom, Fresh/Reversal/Continuation enabled, the
+directional Continuation gate on, Continuation ADX off, and ORB, M1 EMA600 and M15
+EMA9/20 off. Other journal rules, including an enabled Wick setup, are inherited.
+Both profiles tighten the initial option stop to at least 80% of entry (cent-rounded
+up), and use the 20/0, 30/10, 40/20 protection steps and normal Supertrend trailing.
+The archive-only plan override uses an unreachable bracket target for the
+trailing-only run and verifies that every archived option high is below it. A
+premium that cannot represent the 20% stop on a cent tick is rejected. Both
+profiles retain normal session exits, with no paper affordability or risk halts.
 
 ### Opt-in opening range, Supertrend and reconciliation
 

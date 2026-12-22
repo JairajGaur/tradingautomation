@@ -14,7 +14,11 @@ final class DirectionRules {
             Map.entry("mode","stock"),Map.entry("orb-gate","legacy"),Map.entry("stock-ema","true"),Map.entry("stock-break","true"),
             Map.entry("stock-trend","true"),Map.entry("entry-st-period","7"),Map.entry("entry-st-factor","3"),
             Map.entry("stop-st-period","7"),Map.entry("stop-st-factor","2"),Map.entry("ema-fast","9"),
-            Map.entry("ema-slow","20"),Map.entry("green-bars","2"),Map.entry("entry-price","default"));
+            Map.entry("ema-slow","20"),Map.entry("green-bars","2"),Map.entry("entry-price","default"),
+            Map.entry("continuation-stock-gate","false"),Map.entry("continuation-frames","3,5,15,30,60"),
+            Map.entry("continuation-min-agree","0"),Map.entry("continuation-st-period","7"),
+            Map.entry("continuation-st-factor","2"),Map.entry("continuation-st-slope","true"),
+            Map.entry("continuation-max-pullback-pct","30"),Map.entry("continuation-min-stock-adx","-1"));
     static List<String> fields(List<String> base) {
         var result=new ArrayList<>(base);
         result.addAll(DEFAULTS.keySet());

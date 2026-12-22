@@ -59,13 +59,14 @@ abstract class OptionEngine {
     boolean paperUniverse() { return false; }
     List<String> chain(String root, LocalDate expiry) { return market.chain(root,expiry); }
     private final Map<String,List<String>> chains=new HashMap<>();
-    final void clearChains() { chains.clear(); contexts.clear(); }
+    final void clearChains() { chains.clear(); contexts.clear(); continuationChecks.clear(); }
     private List<String> symbols(String root, LocalDate date) {
         return chains.computeIfAbsent(root+":"+date,k->chain(root,date));
     }
     boolean listed(String root, LocalDate day) { return day.equals(market.expiry(root,day)); }
     // Only an offline simulator supplies this. Never override broker expiry selection.
     LocalDate replayExpiry() { return null; }
+    OptionPlan replayPlan(OptionPlan plan) { return plan; }
     final LocalDate selectedExpiry(String root, LocalDate day) {
         if(paperUniverse() && replayExpiry()!=null) {
             var pinned=replayExpiry();
@@ -122,6 +123,20 @@ abstract class OptionEngine {
             var quarters=limits.frames.stream().anyMatch(i->i%15==0)
                     ?cache.computeIfAbsent(root+":M15",k->quarterHours(root)):List.<Candle>of();
             return new StockContext(stock,quarters,limits);
+        });
+    }
+
+    private final Map<String,ContinuationStockFilter.Result> continuationChecks=new HashMap<>();
+
+    private ContinuationStockFilter.Result continuationCheck(List<Candle> stock,OptionLimits limits,int direction) {
+        String root=stock.get(0).ticker();
+        return continuationChecks.computeIfAbsent(root+(direction>0?"C":"P"),unused->{
+            List<Candle> quarters=List.of();
+            if(limits.continuationFrames.stream().anyMatch(i->i%15==0)) {
+                try { quarters=Objects.requireNonNullElse(cache.computeIfAbsent(root+":M15",k->quarterHours(root)),List.of()); }
+                catch(RuntimeException missing) { /* Unavailable frames cannot vote. */ }
+            }
+            return ContinuationStockFilter.check(stock,quarters,limits,direction);
         });
     }
 
@@ -195,7 +210,7 @@ abstract class OptionEngine {
     }
 
     synchronized OptionPlan preview(String symbol, BigDecimal limit) {
-        cache.clear(); chains.clear(); contexts.clear();
+        cache.clear(); clearChains();
         return plan(symbol,limit,"",null);
     }
 
@@ -257,6 +272,10 @@ abstract class OptionEngine {
         var opening=limits.rangeGate?StockContext.opening(stock,limits):null;
         if(opening!=null && opening.keyFor(direction)==null)
             throw new IllegalArgumentException("Stock ORB not confirmed");
+        if(limits.continuationStockGate && key.startsWith(symbol+"-continuation-")) {
+            var result=continuationCheck(stock,limits,direction);
+            if(!result.accepted()) throw new IllegalArgumentException(result.reason());
+        }
         if(limits.levels && !context(stock,limits).permits(direction,limits.rangeGate || key.contains("-continuation-"),
                 opening==null?null:opening.boundary(),limits.rewardRisk))
             throw new IllegalArgumentException("Underlying ST confirmation or room insufficient");
@@ -285,6 +304,7 @@ abstract class OptionEngine {
         if(line==null) throw new IllegalArgumentException("Missing Supertrend stop for "+symbol);
         var proposed=OptionPlan.create(c,limit,line,closes.get(closes.size()-1),
                 limits.stockEma?EmaCalculator.calculate(closes,600):null,wick,symbols(c.underlying(),c.expiry()),unrestricted(),limits);
+        if(paperUniverse() && market==null) proposed=replayPlan(proposed);
         if(!unrestricted()) checkDistance(proposed,key,state,optionBars.get(optionBars.size()-1),limits);
         return proposed;
     }
@@ -373,6 +393,7 @@ abstract class OptionEngine {
                         diagnostics.put(label,"Stock ORB not confirmed");continue;
                     }
                     BigDecimal stockAdx=null;
+                    boolean adxChecked=false;
                     var rejection=limits.setups.contains("wick") ? OptionSignals.rejection(stock) : null;
                     if(rejection==null && limits.stockEma && direction!=spot.compareTo(EmaCalculator.calculate(stock.stream().map(Candle::close).toList(),600))){
                         diagnostics.put(label,"EMA600 side");continue;
@@ -410,6 +431,10 @@ abstract class OptionEngine {
                             signal=OptionSignals.evaluate(symbol,bars,wick,ema20Entry,limits,
                                     limits.levels && context(stock,limits).rejected(direction,last.getEpochSecond()),reject);
                             if(signal==null || !includeSetup(signal)) continue;
+                            if(limits.continuationStockGate && signal.key().startsWith(symbol+"-continuation-")) {
+                                var result=continuationCheck(stock,limits,direction);
+                                if(!result.accepted()) {reject.accept(result.reason());continue;}
+                            }
                             if(limits.levels) signal=reentry(state,signal,context(stock,limits),direction);
                             if(OptionSignals.stopLine(bars,limits)==null) {
                                 reject.accept("Missing stop");
@@ -424,14 +449,20 @@ abstract class OptionEngine {
                         }
                         if (!eligibleFlip(state,signal) || !OptionPlan.validPremium(signal.premium(),unrestricted(),limits)) {reject.accept("Flip or premium");continue;}
                         if (limits.requireNewFlipAfterLoss && !EntryGuardrails.canReenter(state.trades,signal)) {reject.accept("New flip required");continue;}
-                        if (wick==null && limits.minStockAdx>0) {
-                            if (stockAdx==null) stockAdx=EntryGuardrails.stockAdx(stock,last);
+                        int minAdx=limits.adxFor(signal.key(),symbol);
+                        if (wick==null && minAdx>0) {
+                            if(!adxChecked){stockAdx=EntryGuardrails.stockAdx(stock,last);adxChecked=true;}
                             if (stockAdx==null) {
                                 reject.accept("ADX unavailable");
                                 state.gaps++;
-                                break;
+                                if(limits.continuationAdx<0) break;
+                                continue;
                             }
-                            if (stockAdx.compareTo(BigDecimal.valueOf(limits.minStockAdx))<0) {reject.accept("Low ADX");break;}
+                            if (stockAdx.compareTo(BigDecimal.valueOf(minAdx))<0) {
+                                reject.accept("Low ADX");
+                                if(limits.continuationAdx<0) break;
+                                continue;
+                            }
                         }
                         reject.accept("Signal candidate");
                         signals.add(signal);
@@ -516,7 +547,7 @@ abstract class OptionEngine {
 
     final void cycle(OptionLedger book, OptionBroker broker, boolean entries, boolean trail,
                      boolean liquidation) throws IOException {
-        cache.clear(); chains.clear(); contexts.clear();
+        cache.clear(); clearChains();
         var s=book.state;
         s.configure(rules,closeTime());
         var last=lastBar();

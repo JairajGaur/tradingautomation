@@ -438,6 +438,23 @@ class OptionExecutionTest {
         verify(client,never()).post(any(),any(),any());
     }
 
+    @Test void sandboxContinuationStockGateBlocksBeforeAnyBrokerOrder() throws Exception {
+        sandbox();
+        var service=service(OptionExecution.Routing.SANDBOX);
+        service.rules=OptionEngine.Rules.from(Map.of("symbols","SPY","call-setups","continuation,reversal,fresh",
+                "call-continuation-stock-gate","true","call-continuation-min-stock-adx","0")::get);
+        var broker=mock(OptionBroker.class);
+        try(var book=new OptionLedger(dir.resolve("continuation-test"),DAY,json)) {
+            book.state.mode="SANDBOX";
+            var fail=assertThrows(IllegalArgumentException.class,()->service.enter(broker,book,CALL,ONE,
+                    CALL+"-continuation-"+service.lastBar().minusSeconds(360),service.lastBar()));
+            assertTrue(fail.getMessage().startsWith("Continuation"),fail.getMessage());
+            assertTrue(book.state.positions.isEmpty());
+        }
+        verifyNoInteractions(broker);
+        verify(client,never()).post(any(),any(),any());
+    }
+
     @Test void sandboxOrbAndOptionReversalEnforceOpeningRangeAndRetainOneBracket() throws Exception {
         sandbox();
         var stock=new ArrayList<>(series("SPY",600,71800));

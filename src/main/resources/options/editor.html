@@ -117,6 +117,15 @@ const groups=[
  ['min-reward-risk','Minimum stock reward / risk','Distance to opposing level divided by distance to M1 ST'],
  ['st-exits','Exit profitable trades on confirmed stock rejection','Also raises the stop to at least entry when room runs out or M1 lags.'],
  ['fresh-stock-stop','Fresh breakout stock stop']],
+ ['Continuation · stock trend',
+ ['continuation-stock-gate','Require directional stock session','Continuation only. The shortest opening candle must agree, then a majority of opening and latest completed stock timeframes must agree with Supertrend.'],
+ ['continuation-frames','Stock confirmation timeframes','Minutes, at least 3, each divides 60. Default M3, M5, M15, M30, M60.'],
+ ['continuation-min-agree','Minimum agreeing timeframes','0 = majority. Count only completed timeframes.'],
+ ['continuation-st-period','Stock trend ST period','Default 7'],
+ ['continuation-st-factor','Stock trend ST multiplier','Default 2'],
+ ['continuation-st-slope','Require favorable ST slope','Stock ST must rise for CALL or fall for PUT.'],
+ ['continuation-max-pullback-pct','Maximum session pullback (%)','Relative to the strongest move from the RTH open. 0 disables this check.'],
+ ['continuation-min-stock-adx','Continuation stock ADX (14)','−1 inherits the stock ADX threshold. 0 disables ADX for Continuation only.']],
  ['Option indicators',
  ['entry-st-period','Option entry ST period','1–50'],['entry-st-factor','Option entry ST multiplier'],['green-bars','Consecutive green option ST bars','2–15'],
  ['stop-st-period','Option stop ST period','1–50'],['stop-st-factor','Option stop ST multiplier'],
@@ -210,7 +219,7 @@ function build(side,source){
   }
   const row=document.createElement('label');row.className='setting-field';
   row.append(el('span',label));row.firstChild.className='field-caption';
-  const value=initial,flag=['stock-ema','stock-break','stock-trend','orb-gate','st-levels','st-exits','external-closures','paper-guardrails','fresh-stock-stop','auto-distance','require-new-flip-after-loss'].includes(key);
+  const value=initial,flag=['stock-ema','stock-break','stock-trend','orb-gate','continuation-stock-gate','continuation-st-slope','st-levels','st-exits','external-closures','paper-guardrails','fresh-stock-stop','auto-distance','require-new-flip-after-loss'].includes(key);
   const choices=key==='mode'?descriptions:key==='entry-price'?{default:'Use startup setting',close:'Signal close',ema:'Above slow EMA'}:null;
   const field=document.createElement(flag||choices?'select':'input');field.name=prefix+key;
   register(()=>(field.dataset.customDraft??field.value).trim(),row,field);
@@ -218,10 +227,12 @@ function build(side,source){
   else
   if(flag){field.add(new Option('On','true'));field.add(new Option('Off','false'))}
   else if(['entry-start','roll-time','entry-end','exit-time'].includes(key))field.type='time';
-  else if(!['st-frames','symbols','next-day-eligible','setups','protection-steps'].includes(key)){
-   field.type='number';field.min='0';field.step=['min-reward-risk','initial-balance','daily-profit-goal','daily-max-drawdown','daily-loss-limit','min-premium','max-premium','min-relative-volume'].includes(key)||key.endsWith('-factor')||key.endsWith('-pct')?'0.01':'1';
+  else if(!['st-frames','continuation-frames','symbols','next-day-eligible','setups','protection-steps'].includes(key)){
+   field.type='number';field.min=key==='continuation-min-stock-adx'?'-1':'0';field.step=['min-reward-risk','initial-balance','daily-profit-goal','daily-max-drawdown','daily-loss-limit','min-premium','max-premium','min-relative-volume'].includes(key)||key.endsWith('-factor')||key.endsWith('-pct')?'0.01':'1';
   }else row.classList.add('wide');
   if(key==='mode')row.classList.add('wide');
+  if(key==='continuation-min-stock-adx')field.max='100';
+  if(key==='continuation-max-pullback-pct')field.max='100';
   field.required=key!=='next-day-eligible';field.value=flag?value.toLowerCase():value;
   row.append(field);if(hint){const note=el('span',hint);note.className='field-hint';row.append(note)}
   box.append(row);
@@ -238,7 +249,7 @@ function build(side,source){
  if(prefix){panel.onchange=()=>sync(side);sync(side)}
 }
 function read(side){return Object.fromEntries(Object.entries(controls[side]).map(([k,c])=>[k,c.value()]))}
-const stockKeys=['stock-ema','stock-break','stock-trend','min-stock-adx','fresh-stock-stop','orb-gate','range-minutes','confirmation-minutes','st-levels','st-frames','min-reward-risk','st-exits'];
+const stockKeys=['stock-ema','stock-break','stock-trend','min-stock-adx','fresh-stock-stop','orb-gate','range-minutes','confirmation-minutes','st-levels','st-frames','min-reward-risk','st-exits','continuation-stock-gate','continuation-frames','continuation-min-agree','continuation-st-period','continuation-st-factor','continuation-st-slope','continuation-max-pullback-pct','continuation-min-stock-adx'];
 function sync(side){
  const c=controls[side],v=read(side),m=v.mode,noStock=['plain','option'].includes(m);
  const block=c.setups.node;
@@ -263,7 +274,8 @@ function sync(side){
    field.value=field.dataset.customDraft;
    delete field.dataset.customDraft;
   }
-  field.disabled=noStock||m==='off'||(['range-minutes','confirmation-minutes'].includes(key)&&v['orb-gate']!=='true')||key.startsWith('stock-')&&(m!=='custom'||key==='stock-break'&&v['stock-ema']==='false');
+  const trendParameter=key.startsWith('continuation-')&&key!=='continuation-stock-gate'&&key!=='continuation-min-stock-adx';
+  field.disabled=noStock||m==='off'||(trendParameter&&v['continuation-stock-gate']!=='true')||(['range-minutes','confirmation-minutes'].includes(key)&&v['orb-gate']!=='true')||key.startsWith('stock-')&&(m!=='custom'||key==='stock-break'&&v['stock-ema']==='false');
 
  }
  // Hide groups that have no visible fields in the selected mode.
@@ -283,6 +295,8 @@ function effective(side,key){
  }
  if(key.startsWith('stock-')&&m==='stock')return 'On';
  if(c[key].field?.disabled)return 'Inactive';
+ if(key==='continuation-min-stock-adx')return c[key].value()==='-1'?'Inherit':c[key].value()==='0'?'Off':c[key].value();
+ if(key==='continuation-min-agree'&&c[key].value()==='0')return 'Majority';
  const field=c[key].field;
  return field?.selectedOptions?.[0]?.textContent||c[key].value();
 }

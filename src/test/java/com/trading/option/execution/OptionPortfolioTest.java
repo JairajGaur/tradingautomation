@@ -313,6 +313,32 @@ class OptionPortfolioTest {
         }
     }
 
+    @Test void stockSessionGateRejectsContinuationButLeavesFreshAndReversalAvailable() throws Exception {
+        var worker=engine(0,true);
+        String symbol="SPCX261218C00100000";
+        worker.rules=OptionEngine.Rules.from(Map.of("symbols","SPCX","call-continuation-stock-gate","true",
+                "call-setups","continuation,reversal,fresh","call-continuation-min-stock-adx","0")::get);
+        try(var book=new OptionLedger(directory,day,json)) {
+            book.state.mode="PAPER";
+            var broker=new PaperOptionBroker(book.state,worker.rules);
+            var error=assertThrows(IllegalArgumentException.class,()->worker.enter(broker,book,symbol,new BigDecimal("0.41"),
+                    symbol+"-continuation-"+start.minusSeconds(300),worker.lastBar()));
+            assertTrue(error.getMessage().startsWith("Continuation"),error.getMessage());
+            assertTrue(book.state.positions.isEmpty());
+            worker.enter(broker,book,symbol,new BigDecimal("0.41"),
+                    symbol+"-reversal-"+start.minusSeconds(120),worker.lastBar());
+            assertTrue(book.state.positions.get("SPCX").signal.contains("-reversal-"));
+        }
+        // The optional Continuation filter never reclassifies or suppresses a Fresh entry.
+        try(var book=new OptionLedger(directory.resolve("fresh"),day,json)) {
+            book.state.mode="PAPER";
+            var broker=new PaperOptionBroker(book.state,worker.rules);
+            worker.enter(broker,book,symbol,new BigDecimal("0.41"),
+                    symbol+"-fresh-"+start.minusSeconds(120),worker.lastBar());
+            assertTrue(book.state.positions.get("SPCX").signal.contains("-fresh-"));
+        }
+    }
+
     @Test void stockOrbGateBlocksInsideRangeCallOnlyWhenEnabled() throws Exception {
         var fixture=engine(0);
         for(boolean gate:List.of(false,true)) {

@@ -75,6 +75,8 @@ The ordinary classifier checks **Wick → Reversal → Fresh → Continuation**.
 - Flip age is at least 5 minutes. Current option close strictly exceeds the previous candle high.
 - Inspect only bars 2 through 5 back, at or after both flip and crossover. At least one must have a low at or below its EMA20 and a high strictly below the current close.
 - An older green ST without this pullback and breakout is insufficient.
+- The optional **Continuation · stock trend** journal group requires a directional opening and majority higher-timeframe agreement on the underlying, in addition to these option checks. Defaults are completed M3, M5, M15, M30 and M60 candles aligned from 09:30 ET, at least three of five with opening and latest candle direction, two aligned stock ST(7,2) bars and a rising CALL or falling PUT ST line. The shortest opening candle must point in the trade direction.
+- The stock must remain on the correct side of the session open. Maximum completed-close pullback from the favorable session excursion defaults to 30%, assessed from the earliest possible majority. Set zero to bypass the pullback limit. The Continuation-only ADX value can inherit the shared threshold (−1), be off (0), or use a separate threshold. The gate defaults off and is configurable independently for CALL and PUT.
 
 ### 4. Whack-a-Mole
 

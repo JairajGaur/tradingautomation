@@ -75,12 +75,35 @@ final class ReplaySettings {
                     values.put("put-mode","plain");
                 }
             }
+            case "directional-fixed","directional-trailing" -> {
+                values.put("initial-balance","1000");
+                var sourceLimits=simulator.rules.limits();
+                for(String side:List.of("call","put")) {
+                    var saved=side.equals("call")?sourceLimits.call:sourceLimits.put;
+                    String prefix=side+"-";
+                    values.put(prefix+"mode","custom");
+                    values.put(prefix+"setups","fresh,reversal,continuation"+(saved.setups.contains("wick")?",wick":""));
+                    for(String filter:List.of("orb-gate","stock-ema","stock-break","stock-trend"))
+                        values.put(prefix+filter,"false");
+                    values.put(prefix+"max-otm","10");
+                    values.put(prefix+"continuation-stock-gate","true");
+                    values.put(prefix+"continuation-frames","3,5,15,30,60");
+                    values.put(prefix+"continuation-min-agree","0");
+                    values.put(prefix+"continuation-st-period","7");
+                    values.put(prefix+"continuation-st-factor","2");
+                    values.put(prefix+"continuation-st-slope","true");
+                    values.put(prefix+"continuation-max-pullback-pct","30");
+                    values.put(prefix+"continuation-min-stock-adx","0");
+                    values.put(prefix+"target-pct","50");
+                    values.put(prefix+"protection-steps","20/0,30/10,40/20");
+                }
+            }
             default -> throw new IllegalArgumentException("Unknown comparison profile");
         }
         // Broker journals enforce guardrails even when the paper-only checkbox is off.
         var effective=policy.policy();
         boolean guarded=profile.equals("standard")?"GUARDED".equals(effective.get("policy"))
-                :!"false".equalsIgnoreCase(System.getenv("ARCHIVE_PAPER_GUARDRAILS"));
+                :!profile.startsWith("directional-") && !"false".equalsIgnoreCase(System.getenv("ARCHIVE_PAPER_GUARDRAILS"));
         values.put("paper-guardrails",String.valueOf(guarded));
         System.out.println("Isolated replay guardrails="+guarded);
         simulator.rules=OptionEngine.Rules.from(values::get);

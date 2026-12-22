@@ -15,7 +15,10 @@ final class OptionLimits {
     final int rangeMinutes,confirmationMinutes;
     final List<Integer> frames;
     final BigDecimal rewardRisk;
-    final int minStockAdx;
+    final int minStockAdx,continuationAdx,continuationAgreement,continuationStPeriod;
+    final boolean continuationStockGate,continuationStSlope;
+    final BigDecimal continuationStFactor,continuationMaxPullback;
+    final List<Integer> continuationFrames;
     final boolean requireNewFlipAfterLoss;
     final int dailyTrades,lossStreak;
     final BigDecimal dailyLoss;
@@ -35,6 +38,10 @@ final class OptionLimits {
     }
     boolean enabled() { return !mode.equals("off") && (plain || !setups.isEmpty()); }
     boolean paused() { return !call.enabled() && !put.enabled(); }
+    int adxFor(String key,String symbol) {
+        return stockFilters && key.startsWith(symbol+"-continuation-") && continuationAdx>=0
+                ?continuationAdx:minStockAdx;
+    }
     boolean useEmaPrice(boolean fallback) { return entryPrice.equals("default")?fallback:entryPrice.equals("ema"); }
 
     OptionLimits(Function<String,String> lookup) { this(lookup,""); }
@@ -94,6 +101,22 @@ final class OptionLimits {
         paperGuardrails=config.flag("paper-guardrails","false");
         int adx=config.number("min-stock-adx",20,0,100);
         minStockAdx=stockFilters?adx:0;
+        continuationStockGate=config.flag("continuation-stock-gate","false") && stockFilters;
+        continuationFrames=Arrays.stream(config.get("continuation-frames","3,5,15,30,60").split(",",-1))
+                .map(String::trim).map(Integer::parseInt).distinct().sorted().toList();
+        if(continuationFrames.stream().anyMatch(i->i<3 || 60%i!=0))
+            throw new IllegalArgumentException("Continuation stock timeframes must divide 60 and be at least 3");
+        int majority=continuationFrames.size()/2+1;
+        int agreement=config.number("continuation-min-agree",0,0,continuationFrames.size());
+        if(agreement!=0 && agreement<majority) throw new IllegalArgumentException("Continuation requires a majority");
+        continuationAgreement=agreement==0?majority:agreement;
+        continuationStPeriod=config.number("continuation-st-period",7,1,50);
+        continuationStFactor=config.decimal("continuation-st-factor","2");
+        continuationStSlope=config.flag("continuation-st-slope","true");
+        continuationMaxPullback=config.decimal("continuation-max-pullback-pct","30").movePointLeft(2);
+        continuationAdx=config.number("continuation-min-stock-adx",-1,-1,100);
+        if(continuationStFactor.signum()<=0 || continuationMaxPullback.compareTo(BigDecimal.ONE)>0)
+            throw new IllegalArgumentException("Invalid continuation stock trend settings");
         requireNewFlipAfterLoss=config.flag("require-new-flip-after-loss","true");
         autoDistance=config.flag("auto-distance","false");
         freshStockStop=config.flag("fresh-stock-stop","true") && stockFilters;

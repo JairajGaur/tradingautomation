@@ -139,7 +139,7 @@ const plays=[
  events:[[0,'Watch','Look for an option ST flip.'],[5,'ST flip','The option turns UP.'],[7,'EMA cross','The faster EMA moves above the slower EMA.'],[9,'Pullback','This close is below EMA20.'],[10,'Recovery','The first candle closes back above EMA20.'],[11,'Reversal','A second close clears EMA20 and the flip high.']]},
  {name:'Continuation',short:'Continuation',key:'continuation',desc:'An established option uptrend resumes after an EMA20 pullback.',
  steps:['Wait at least 5 minutes after the option flip.','Look 2–5 bars back for a low at or below EMA20, after or on both the flip and crossover.','Close above the pullback candle high and the previous candle high.'],
- note:'With stock ST filters enabled, the M1 stock ST must also clear the relevant broken bands.',
+ note:'Optional Continuation stock trend gate requires a directional opening, majority agreement of completed higher stock timeframes with stock ST(7,2), and controlled pullbacks. The journal can set a separate Continuation ADX threshold. Other option setups retain their rules.',
  closes:[33,35,44,49,54,58,62,57,52,58,61,73],
  fast:[37,36,39,42,45,49,53,54,53,54,56,60],slow:[39,38,38,39,41,44,46,47,48,49,50,53],
  st:[43,42,24,26,31,34,36,36,36,38,42,47],flip:2,level:65,

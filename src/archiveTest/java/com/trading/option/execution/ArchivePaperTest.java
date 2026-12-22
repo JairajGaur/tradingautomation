@@ -30,11 +30,11 @@ class ArchivePaperTest {
         public Instant instant(){return time;}
     }
     private void load(OptionLimits limits) throws Exception {
+        if(requested!=null && requested.isBefore(date)) throw new IllegalArgumentException("Expiry precedes session");
         try(var db=new HistoryArchive()) {
             for(String root:limits.symbols) {
                 var contracts=new TreeSet<String>();
-                if(requested!=null) {
-                    if(requested.isBefore(date)) throw new IllegalArgumentException("Expiry precedes session");
+                if(requested!=null && !System.getenv().containsKey("ARCHIVE_PAPER_SELECTIONS")) {
                     contracts.addAll(db.selection(root+"@"+requested+"-10",date));
                     if(contracts.isEmpty()) contracts.addAll(db.replayContracts(root,date,requested));
                 } else {
@@ -50,6 +50,7 @@ class ArchivePaperTest {
                     while(!OptionEngine.tradingDay(next)) next=next.plusDays(1);
                     if(!System.getenv().containsKey("ARCHIVE_PAPER_SELECTIONS")) contracts.addAll(db.selection(root+"@"+next+"-10",date));
                 }
+                if(requested!=null) contracts.removeIf(symbol->!OptionContract.parse(symbol).expiry().equals(requested));
                 if(contracts.isEmpty()) {
                     System.out.println("No archived selection for "+root);
                     continue;
@@ -63,6 +64,11 @@ class ArchivePaperTest {
                 System.out.println("Coverage "+root+" "+stock.get(stock.size()-1).timestamp()+" M15 "+(quarters.isEmpty()?"missing":quarters.get(quarters.size()-1).timestamp()));
                 history.put(root,stock);
                 history.put(root+":M15",quarters);
+                System.out.println("Stock RTH "+root+" "+stock.stream().filter(c->{
+                    var time=c.timestamp().atZone(et);
+                    return time.toLocalDate().equals(date) && !time.toLocalTime().isBefore(LocalTime.of(9,30))
+                            && time.toLocalTime().isBefore(LocalTime.of(16,0));
+                }).count());
                 var byExpiry=new TreeMap<LocalDate,List<String>>();
                 for(var symbol:contracts) {
                     var c=OptionContract.parse(symbol);
@@ -70,8 +76,12 @@ class ArchivePaperTest {
                     assertFalse(c.expiry().isBefore(date));
                     if(requested!=null) assertEquals(requested,c.expiry());
                     byExpiry.computeIfAbsent(c.expiry(),k->new ArrayList<>()).add(symbol);
-                    history.put(symbol,db.read(symbol,"M1",date.minusDays(14),date));
+                    var bars=db.read(symbol,"M1",date.minusDays(14),date);
+                    assertTrue(bars.stream().allMatch(bar->bar.high().compareTo(ReplayExitPolicy.INACTIVE_TARGET)<0));
+                    history.put(symbol,bars);
                 }
+                System.out.println("Option coverage "+root+" "+contracts.stream().filter(symbol->history.get(symbol).stream()
+                        .anyMatch(c->c.timestamp().atZone(et).toLocalDate().equals(date))).count()+"/"+contracts.size());
                 if(contracts.stream().anyMatch(s->!history.get(s).isEmpty())) chains.put(root,byExpiry);
                 System.out.println(root+" archived expiries "+byExpiry.keySet());
             }
@@ -80,7 +90,10 @@ class ArchivePaperTest {
     }
 
     @Test void replay() throws Exception {
-        if(Boolean.parseBoolean(System.getenv("ARCHIVE_PAPER_COMPARE"))) {
+        if(Boolean.parseBoolean(System.getenv("ARCHIVE_PAPER_TRAILING_COMPARE"))) {
+            run("directional-fixed");
+            run("directional-trailing");
+        } else if(Boolean.parseBoolean(System.getenv("ARCHIVE_PAPER_COMPARE"))) {
             run("baseline");
             run("directional");
         } else run("standard");
@@ -91,6 +104,9 @@ class ArchivePaperTest {
         var path=dir.resolve(profile);
         var engine=new PaperMain(timer,path,null,json,m->true) {
             @Override LocalDate replayExpiry(){return requested;}
+            @Override OptionPlan replayPlan(OptionPlan plan) {
+                return profile.startsWith("directional-")?ReplayExitPolicy.plan(plan,profile.endsWith("trailing")):plan;
+            }
             @Override boolean listed(String root,LocalDate day){
                 return chains.containsKey(root) && chains.get(root).containsKey(day);
             }
@@ -109,6 +125,13 @@ class ArchivePaperTest {
         ReplaySettings.apply(ReplaySettings.environment(Path.of(".env")),engine,profile);
         var rules=engine.rules;
         var limits=rules.limits();
+        if(profile.startsWith("directional-")) for(var side:List.of(limits.call,limits.put)) {
+            assertFalse(side.rangeGate || side.stockEma || side.stockTrend || side.stockBreak);
+            assertTrue(side.continuationStockGate && side.setups.containsAll(List.of("fresh","reversal","continuation")));
+            assertEquals(10,side.depth);
+            System.out.printf("DIRECTION setups=%s ORB=%s EMA600=%s M15=%s ADX=%d continuationADX=%d frames=%s%n",
+                    side.setups,side.rangeGate,side.stockEma,side.stockTrend,side.minStockAdx,side.continuationAdx,side.continuationFrames);
+        }
         if(chains.isEmpty()) load(limits);
         System.out.printf("Replay symbols=%s setups=%s autoDistance=%s maxOTM=%d range=%s levels=%s exits=%s positions=%d drawdown=%s roll=%s%n",
                 limits.symbols,limits.setups,limits.autoDistance,limits.depth,limits.rangeGate,limits.levels,limits.levelExits,
@@ -180,6 +203,7 @@ class ArchivePaperTest {
             for(var trade:s.trades) {
                 assertTrue(signals.add(trade.signal()));
                 if(requested!=null) assertEquals(requested,OptionContract.parse(trade.ticket().plan().symbol()).expiry());
+                if(profile.endsWith("trailing")) assertNotEquals("target",trade.reason());
             }
             var wins=s.trades.stream().filter(t->t.pnl().signum()>0).toList();
             var grossWins=wins.stream().map(OptionLedger.Trade::pnl).reduce(java.math.BigDecimal.ZERO,java.math.BigDecimal::add);

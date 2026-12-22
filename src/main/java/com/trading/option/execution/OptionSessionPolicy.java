@@ -44,6 +44,14 @@ final class OptionSessionPolicy {
             result.put(side+"OrbGate",String.valueOf(profile.rangeGate));
             result.put(side+"RangeGate",String.valueOf(profile.rangeGate));
             result.put(side+"MinStockAdx",String.valueOf(profile.minStockAdx));
+            result.put(side+"ContinuationStockGate",String.valueOf(profile.continuationStockGate));
+            result.put(side+"ContinuationFrames",profile.continuationFrames.toString());
+            result.put(side+"ContinuationMinAgree",String.valueOf(profile.continuationAgreement));
+            result.put(side+"ContinuationAdx",String.valueOf(profile.continuationAdx));
+            result.put(side+"ContinuationStPeriod",String.valueOf(profile.continuationStPeriod));
+            result.put(side+"ContinuationStFactor",profile.continuationStFactor.toPlainString());
+            result.put(side+"ContinuationStSlope",String.valueOf(profile.continuationStSlope));
+            result.put(side+"ContinuationMaxPullbackPct",profile.continuationMaxPullback.movePointRight(2).toPlainString());
         }
         result.put("orbGate",String.valueOf(limits.rangeGate));
         result.put("rangeGate",String.valueOf(limits.rangeGate));

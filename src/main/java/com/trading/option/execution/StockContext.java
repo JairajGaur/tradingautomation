@@ -19,7 +19,7 @@ final class StockContext {
     static final Opening INSIDE=new Opening(0,null,null,null);
 
     // Keep the 09:30 anchor even for a range spanning an hour boundary.
-    private static Candle aggregate(List<Candle> bars) {
+    static Candle aggregate(List<Candle> bars) {
         var first=bars.get(0);
         return new Candle(first.ticker(),first.timestamp(),first.open(),
                 bars.stream().map(Candle::high).max(BigDecimal::compareTo).orElseThrow(),
@@ -86,14 +86,14 @@ final class StockContext {
     }
 
     // Resampler accepts partial buckets. Only complete, aligned windows are eligible for ST.
-    static Level level(List<Candle> bars,int minutes,int source,long end) {
+    static List<Candle> completedBuckets(List<Candle> bars,int minutes,int source,long end,long anchor) {
         long period=60L*minutes;
-        long boundary=Math.floorDiv(end,period)*period;
+        long boundary=end-Math.floorMod(end-anchor,period);
         int count=minutes/source;
         var input=new ArrayList<Candle>();
         for(int i=0;i+count<=bars.size();i++) {
             long start=bars.get(i).timestamp().getEpochSecond();
-            if(start%period!=0 || start+period>boundary) continue;
+            if(Math.floorMod(start-anchor,period)!=0 || start+period>boundary) continue;
             boolean complete=true;
             for(int j=0;j<count;j++) {
                 var part=bars.get(i+j);
@@ -103,6 +103,13 @@ final class StockContext {
             input.add(count==1?bars.get(i):aggregate(bars.subList(i,i+count)));
             i+=count-1;
         }
+        return input;
+    }
+
+    static Level level(List<Candle> bars,int minutes,int source,long end) {
+        long period=60L*minutes;
+        long boundary=Math.floorDiv(end,period)*period;
+        var input=completedBuckets(bars,minutes,source,end,0);
         if(input.size()<8 || input.get(input.size()-1).timestamp().getEpochSecond()!=boundary-period)
             throw new IllegalArgumentException("Missing completed M"+minutes+" stock history");
         var series=SupertrendCalculator.calculate(input,7,BigDecimal.valueOf(3));
