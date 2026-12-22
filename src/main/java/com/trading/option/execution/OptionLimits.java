@@ -28,7 +28,7 @@ final class OptionLimits {
     final boolean requireNewFlipAfterLoss;
     final int dailyTrades,lossStreak;
     final BigDecimal dailyLoss;
-    final int depth,positions,holdMinutes,quoteAge,active,minVolume,lastVolume,paperExitMinutes,orderSeconds,lateRetries;
+    final int depth,itm,positions,holdMinutes,quoteAge,active,minVolume,lastVolume,paperExitMinutes,orderSeconds,lateRetries;
     final BigDecimal initial,minPremium,maxPremium,target,buffer,waitGap,skipGap,relativeVolume;
     record Step(int gain,int lock) {}
     final List<Step> steps;
@@ -160,6 +160,7 @@ final class OptionLimits {
         lossStreak=config.number("max-consecutive-losses",0,0,Integer.MAX_VALUE);
         dailyLoss=config.decimal("daily-loss-limit","0");
         depth=config.number("max-otm",2,0,20);
+        itm=config.number("itm-strikes",0,0,5); // in-the-money strikes scanned inside the at-the-money strike
         positions=config.number("max-positions",3,1,100);
         holdMinutes=config.number("max-hold-minutes",30,1,390);
         quoteAge=config.number("max-quote-age-ms",5000,1,60000);

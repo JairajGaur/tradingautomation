@@ -103,6 +103,7 @@ app:
     max-consecutive-losses: "${OPTIONS_MAX_CONSECUTIVE_LOSSES:0}"
     daily-loss-limit: "${OPTIONS_DAILY_LOSS_LIMIT:0}"
     max-otm: "${OPTIONS_MAX_OTM:2}"
+    itm-strikes: "${OPTIONS_ITM_STRIKES:0}"  # in-the-money strikes scanned inside the ATM strike; 0 = ATM and OTM only
     max-positions: "${OPTIONS_MAX_POSITIONS:3}"
     max-hold-minutes: "${OPTIONS_MAX_HOLD_MINUTES:30}"
     max-quote-age-ms: "${OPTIONS_MAX_QUOTE_AGE_MS:5000}"

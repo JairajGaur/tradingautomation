@@ -29,6 +29,15 @@ public record OptionContract(
     /** Nearest listed strike (higher on ties), then walk outwards on this side only. */
     public static java.util.List<OptionContract> nearby(java.util.List<String> symbols, String root,
             LocalDate date, Type side, BigDecimal spot, int depth) {
+        return nearby(symbols,root,date,side,spot,depth,0);
+    }
+    /**
+     * As {@link #nearby(java.util.List, String, LocalDate, Type, BigDecimal, int)}, plus up to {@code itm}
+     * listed strikes on the in-the-money side of the at-the-money strike (below it for CALLs, above it
+     * for PUTs), ordered nearest first and placed ahead of the at-the-money strike.
+     */
+    public static java.util.List<OptionContract> nearby(java.util.List<String> symbols, String root,
+            LocalDate date, Type side, BigDecimal spot, int depth, int itm) {
         var strikes = new java.util.TreeSet<BigDecimal>();
         for (String symbol : symbols) {
             var c = parse(symbol);
@@ -41,7 +50,12 @@ public record OptionContract(
         var hi = strikes.ceiling(spot);
         var atm = hi == null || lo != null && spot.subtract(lo).compareTo(hi.subtract(spot)) < 0 ? lo : hi;
         var ladder = side == Type.CALL ? strikes.tailSet(atm,true) : strikes.headSet(atm,true).descendingSet();
-        return ladder.stream().limit(depth+1L).map(k -> of(root,date,side,k,
+        var inside = side == Type.CALL ? strikes.headSet(atm,false).descendingSet() : strikes.tailSet(atm,false);
+        var chosen = new java.util.ArrayList<BigDecimal>();
+        inside.stream().limit(Math.max(0,itm)).forEach(chosen::add);
+        java.util.Collections.reverse(chosen);
+        ladder.stream().limit(depth+1L).forEach(chosen::add);
+        return chosen.stream().map(k -> of(root,date,side,k,
                 k.compareTo(spot)==0 ? Moneyness.ATM :
                 (k.compareTo(spot)>0)==(side==Type.CALL) ? Moneyness.OTM : Moneyness.ITM)).toList();
     }

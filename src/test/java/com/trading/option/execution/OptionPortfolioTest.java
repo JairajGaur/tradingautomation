@@ -250,6 +250,33 @@ class OptionPortfolioTest {
         assertTrue(com.trading.option.OptionContract.nearby(List.of(),"NVDA",day,
                 com.trading.option.OptionContract.Type.PUT,BigDecimal.TEN,2).isEmpty());
     }
+    @Test void itmStrikesAddTheInTheMoneySideWithoutChangingTheOtmLadder() {
+        var C=com.trading.option.OptionContract.Type.CALL;
+        var P=com.trading.option.OptionContract.Type.PUT;
+        var symbols=new ArrayList<String>();
+        for(int k=724;k<=731;k++) { symbols.add("SPY261218C00"+k+"000"); symbols.add("SPY261218P00"+k+"000"); }
+        java.util.function.Function<List<com.trading.option.OptionContract>,List<Integer>> strikes=
+                l->l.stream().map(c->c.strike().intValueExact()).toList();
+        var spot=new BigDecimal("727.62");
+        // Default is unchanged: nearest strike (728) and outward only.
+        assertEquals(List.of(728,729,730),strikes.apply(com.trading.option.OptionContract.nearby(symbols,"SPY",day,C,spot,2)));
+        assertEquals(List.of(728,729,730),strikes.apply(com.trading.option.OptionContract.nearby(symbols,"SPY",day,C,spot,2,0)));
+        // One in-the-money strike adds the 727 call ahead of the same OTM ladder.
+        assertEquals(List.of(727,728,729,730),strikes.apply(com.trading.option.OptionContract.nearby(symbols,"SPY",day,C,spot,2,1)));
+        assertEquals(List.of(726,727,728,729,730),strikes.apply(com.trading.option.OptionContract.nearby(symbols,"SPY",day,C,spot,2,2)));
+        // PUTs mirror it: the in-the-money side is above the ATM strike.
+        assertEquals(List.of(728,727,726),strikes.apply(com.trading.option.OptionContract.nearby(symbols,"SPY",day,P,spot,2)));
+        assertEquals(List.of(729,728,727,726),strikes.apply(com.trading.option.OptionContract.nearby(symbols,"SPY",day,P,spot,2,1)));
+        // When 727 is already nearest (SPY 727.44), one ITM strike adds 726.
+        assertEquals(List.of(726,727,728),strikes.apply(com.trading.option.OptionContract.nearby(symbols,"SPY",day,C,new BigDecimal("727.44"),1,1)));
+        // The chain edge limits it; no strikes are invented.
+        assertEquals(List.of(724,725),strikes.apply(com.trading.option.OptionContract.nearby(symbols,"SPY",day,C,new BigDecimal("724.1"),1,3)));
+        // A plan for the ITM strike is eligible only when the side allows it.
+        var limits=OptionEngine.Rules.from(Map.of("call-itm-strikes","1","call-mode","custom")::get).limits();
+        assertEquals(1,limits.call.itm);
+        assertEquals(0,limits.put.itm);
+        assertEquals(0,OptionEngine.Rules.from(k->null).limits().call.itm);
+    }
     @Test void oneMissingProtectiveLineSkipsOnlyThatStrike() throws Exception {
         String invalid="SPY261218C00100000", valid="SPY261218C00101000";
         var fixture=engine(0);

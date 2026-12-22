@@ -443,7 +443,7 @@ abstract class OptionEngine {
                     var stockCrossover=limits.stockM1CrossoverConfirmation?StockContext.m1Crossover(stock,limits,direction):null;
                     var reasons=new LinkedHashMap<String,Integer>();
                     java.util.function.Consumer<String> reject=reason->reasons.merge(reason,1,Integer::sum);
-                    var nearby=com.trading.option.OptionContract.nearby(symbols(etf,expiry),etf,expiry,type,spot,limits.depth);
+                    var nearby=com.trading.option.OptionContract.nearby(symbols(etf,expiry),etf,expiry,type,spot,limits.depth,limits.itm);
                     if (nearby.isEmpty()) state.gaps++;
                     if(market!=null) {
                         var wanted=nearby.stream().map(com.trading.option.OptionContract::occSymbol)
