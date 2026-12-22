@@ -10,7 +10,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Only strategy fields can be overridden. The active account and execution route are immutable. */
 final class JournalSettings {
-    static final List<String> KEYS=List.of(
+    static final List<String> BASE=List.of(
         "range-gate","range-minutes","confirmation-minutes","st-levels","st-exits","st-frames","min-reward-risk","external-closures",
         "symbols","next-day-eligible","setups","max-otm",
         "paper-guardrails","initial-balance","max-positions","daily-profit-goal","daily-max-drawdown",
@@ -20,6 +20,7 @@ final class JournalSettings {
         "min-stock-adx","require-new-flip-after-loss",
         "auto-distance","max-entry-gap-pct","skip-gap-pct","max-quote-age-ms",
         "min-active-bars","min-volume-15m","min-volume-1m","min-relative-volume");
+    static final List<String> KEYS=DirectionRules.keys(BASE);
     record Update(String revision,Map<String,String> changes,boolean reset) {}
     private final Map<String,String> baseline=new LinkedHashMap<>();
     private final ObjectMapper json=new ObjectMapper();
@@ -37,7 +38,8 @@ final class JournalSettings {
         pause=engine instanceof OptionExecution && "LIVE".equalsIgnoreCase(env.getProperty("app.option-execution.routing"))
                 ? OptionExecution.pauseFile(directory) : null;
         file=directory.resolve("strategy-overrides.json");
-        for(var key:KEYS) baseline.put(key,env.getRequiredProperty("app.option-execution."+key));
+        for(var key:KEYS) baseline.put(key,BASE.contains(key)
+                ? env.getRequiredProperty("app.option-execution."+key) : "inherit");
         var values=new LinkedHashMap<>(baseline);
         if(!Files.notExists(file)) {
             var node=json.readTree(Files.readAllBytes(file));
@@ -62,9 +64,9 @@ final class JournalSettings {
         policy.update(rules);
         revision=UUID.randomUUID().toString();
     }
-    record View(String revision,Map<String,String> values,boolean overridden,Boolean liveEntries,Boolean paperEntries) {}
+    record View(String revision,Map<String,String> values,boolean overridden,Boolean liveEntries,Boolean paperEntries,Map<String,String> defaults,Map<String,String> scan) {}
     synchronized View view() { return new View(revision,current,!current.equals(baseline),pause==null?null:Files.notExists(pause),
-            paperPause==null?null:Files.notExists(paperPause)); }
+            paperPause==null?null:Files.notExists(paperPause),DirectionRules.DEFAULTS,engine.lastScan); }
 
     record Switch(String revision, Boolean enabled, String confirmation) {}
     synchronized void switchEntries(Switch request) throws IOException {

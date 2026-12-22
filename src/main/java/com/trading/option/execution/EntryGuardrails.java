@@ -38,7 +38,7 @@ final class EntryGuardrails {
     static boolean canReenter(List<OptionLedger.Trade> trades, OptionSignals.Signal signal) {
         // Independent reversal and wick setups still pass the existing contract-specific checks.
         if (!signal.key().startsWith(signal.symbol()+"-fresh-")
-                && !signal.key().startsWith(signal.symbol()+"-orb-")
+                && !signal.key().startsWith(signal.symbol()+"-plain-")
                 && !signal.key().startsWith(signal.symbol()+"-continuation-")) return true;
         var next = OptionContract.parse(signal.symbol());
         for (var trade : trades) {

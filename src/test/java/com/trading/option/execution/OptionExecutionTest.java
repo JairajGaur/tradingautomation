@@ -438,7 +438,7 @@ class OptionExecutionTest {
         verify(client,never()).post(any(),any(),any());
     }
 
-    @Test void sandboxOrbEnforcesOpeningRangeAndRetainsOneBracket() throws Exception {
+    @Test void sandboxOrbAndOptionReversalEnforceOpeningRangeAndRetainOneBracket() throws Exception {
         sandbox();
         var stock=new ArrayList<>(series("SPY",600,71800));
         var b=stock.get(659);
@@ -448,7 +448,7 @@ class OptionExecutionTest {
         var cfg=new OptionExecution.Settings(OptionExecution.Routing.SANDBOX,"x".repeat(40),
                 LocalTime.of(16,0),false,true,dir);
         var svc=new OptionExecution(cfg,api,app,client,contracts,market,bars,hours,risk,json,clock);
-        svc.rules=OptionEngine.Rules.from(Map.of("symbols","SPY","setups","orb")::get);
+        svc.rules=OptionEngine.Rules.from(Map.of("symbols","SPY","call-setups","reversal","call-orb-gate","true")::get);
         svc.configure(new OptionAutomation(true,true,true,true,false,false));
         assertThrows(IllegalArgumentException.class,()->svc.preview(CALL,ONE));
         stock.set(659,new Candle("SPY",b.timestamp(),BigDecimal.valueOf(717),b.high(),

@@ -48,19 +48,41 @@ final class ReplaySettings {
     }
 
     static void apply(Environment env,PaperMain simulator) throws IOException {
+        apply(env,simulator,"standard");
+    }
+
+    static void apply(Environment env,PaperMain simulator,String profile) throws IOException {
         Path source=directory(env);
         var policy=new OptionSessionPolicy(env,null);
         // The same loader and schema as the journal editor. Only the temporary engine is updated.
         var snapshot=new JournalSettings(env,source,simulator,policy).view();
         var values=new HashMap<>(snapshot.values());
-        values.put("initial-balance","500");
-        values.put("max-otm","10");
-        // Cover the entire affordable positive-cent domain without switching to research mode.
-        values.put("min-premium","0.01");
-        values.put("max-premium","999999999");
+        switch(profile) {
+            case "standard" -> {
+                values.put("initial-balance","500");
+                for(String prefix:List.of("","call-","put-")) {
+                    values.put(prefix+"max-otm","10");
+                    values.put(prefix+"min-premium","0.01");
+                    values.put(prefix+"max-premium","999999999");
+                }
+            }
+            case "baseline","directional" -> {
+                values.put("initial-balance","1000");
+                if(profile.equals("directional")) {
+                    values.put("call-mode","stock");
+                    values.put("call-setups","fresh,reversal,continuation");
+                    values.put("call-orb-gate","true");
+                    values.put("put-mode","plain");
+                }
+            }
+            default -> throw new IllegalArgumentException("Unknown comparison profile");
+        }
         // Broker journals enforce guardrails even when the paper-only checkbox is off.
         var effective=policy.policy();
-        values.put("paper-guardrails",String.valueOf("GUARDED".equals(effective.get("policy"))));
+        boolean guarded=profile.equals("standard")?"GUARDED".equals(effective.get("policy"))
+                :!"false".equalsIgnoreCase(System.getenv("ARCHIVE_PAPER_GUARDRAILS"));
+        values.put("paper-guardrails",String.valueOf(guarded));
+        System.out.println("Isolated replay guardrails="+guarded);
         simulator.rules=OptionEngine.Rules.from(values::get);
         simulator.ema20Entry=env.getRequiredProperty(PREFIX+"enabled",Boolean.class)
                 ?env.getRequiredProperty(PREFIX+"ema20-entry",Boolean.class)

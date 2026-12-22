@@ -17,7 +17,7 @@ final class JournalPage {
 
     static String render(OptionLedger.State state,Instant saved) {
         String html=html(state);
-        var rows=new StringBuilder("<h2>Open and pending</h2><div><table><thead><tr>");
+        var rows=new StringBuilder("<h2>Open and pending</h2><div class='report-table'><table><thead><tr>");
         for(var title:List.of("Contract","Status","Entry","Last mark","Stop","Target","Unrealized"))
             rows.append("<th>").append(title).append("</th>");
         rows.append("</tr></thead><tbody>");

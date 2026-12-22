@@ -36,6 +36,16 @@ final class OptionSessionPolicy {
         result.put("symbols",String.join(",",limits.symbols));
         result.put("nextDayEligible",String.join(",",limits.nextDay));
         result.put("setups",String.join(",",limits.setups));
+        for(String side:java.util.List.of("call","put")) {
+            var profile=side.equals("call")?limits.call:limits.put;
+            result.put(side+"Mode",profile.mode);
+            result.put(side+"Enabled",String.valueOf(profile.enabled()));
+            result.put(side+"Setups",String.join(",",profile.setups));
+            result.put(side+"OrbGate",String.valueOf(profile.rangeGate));
+            result.put(side+"RangeGate",String.valueOf(profile.rangeGate));
+            result.put(side+"MinStockAdx",String.valueOf(profile.minStockAdx));
+        }
+        result.put("orbGate",String.valueOf(limits.rangeGate));
         result.put("rangeGate",String.valueOf(limits.rangeGate));
         result.put("rangeMinutes",String.valueOf(limits.rangeMinutes));
         result.put("confirmationMinutes",String.valueOf(limits.confirmationMinutes));

@@ -41,26 +41,34 @@ final class StockContext {
         if(side==0) return INSIDE;
         var line=side>0?levels.high():levels.low();
         var outside=new Opening(side,line,null,null);
-        if((session.size()-range)%step!=0) return outside;
         Candle prior=null;
-        var tracker=new OrbSupport.LegState();
         int leg=-1;
-        for(int i=range;i<session.size();i+=step) {
+        Opening confirmed=outside;
+        // Read complete confirmation buckets only. A confirmed leg remains a stock
+        // entry condition until price returns to the range or crosses the other side.
+        for(int i=range;i+step<=session.size();i+=step) {
             var bar=aggregate(session.subList(i,i+step));
-            boolean broke=bar.close().compareTo(line)==side;
-            boolean inside=!OrbSupport.closesAbove(bar,levels.high()) && !OrbSupport.closesBelow(bar,levels.low());
-            var progress=OrbSupport.advanceLeg(tracker,broke,inside);
-            if(!broke) { prior=null; continue; }
-            if(progress.newLeg()) leg=i;
-            if(i+step==session.size() && prior!=null && bar.close().compareTo(bar.open())==side) {
+            if(bar.close().compareTo(line)!=side) {
+                prior=null;
+                leg=-1;
+                confirmed=outside;
+                continue;
+            }
+            if(prior==null) leg=i;
+            else if(confirmed.key()==null && bar.close().compareTo(bar.open())==side) {
                 boolean retest=(side>0?bar.low():bar.high()).compareTo(line)!=side;
                 boolean follow=i==leg+step && bar.close().compareTo(side>0?prior.high():prior.low())==side;
-                if(retest || follow) return new Opening(side,line,bar.ticker()+"-"+side+"-"+start.plusSeconds(leg*60L),
+                if(retest || follow) confirmed=new Opening(side,line,bar.ticker()+"-"+side+"-"+start.plusSeconds(leg*60L),
                         retest?"retest":"continuation");
             }
             prior=bar;
         }
-        return outside;
+        // A current M1 close back inside invalidates confluence even if the next
+        // configured confirmation bucket has not finished yet.
+        int completeEnd=range+((session.size()-range)/step)*step;
+        for(int i=completeEnd;i<session.size();i++)
+            if(session.get(i).close().compareTo(line)!=side) return outside;
+        return confirmed;
     }
 
     record Level(int minutes,int support,BigDecimal price,BigDecimal broken,long breakout,int rejection,long confirmedAt) {}

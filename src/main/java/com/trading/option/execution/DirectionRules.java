@@ -1,0 +1,37 @@
+package com.trading.option.execution;
+
+import java.util.*;
+import java.util.function.Function;
+
+/** Single scope registry. New strategy fields are directional unless explicitly portfolio-wide. */
+final class DirectionRules {
+    private DirectionRules() {}
+    static final Set<String> GLOBAL=Set.of("symbols","next-day-eligible","external-closures",
+            "paper-guardrails","initial-balance","max-positions","daily-profit-goal","daily-max-drawdown",
+            "daily-trade-limit","daily-loss-limit","max-consecutive-losses","entry-start","roll-time",
+            "entry-end","exit-time","research-exit-minutes","max-quote-age-ms");
+    static final Map<String,String> DEFAULTS=Map.ofEntries(
+            Map.entry("mode","stock"),Map.entry("orb-gate","legacy"),Map.entry("stock-ema","true"),Map.entry("stock-break","true"),
+            Map.entry("stock-trend","true"),Map.entry("entry-st-period","7"),Map.entry("entry-st-factor","3"),
+            Map.entry("stop-st-period","7"),Map.entry("stop-st-factor","2"),Map.entry("ema-fast","9"),
+            Map.entry("ema-slow","20"),Map.entry("green-bars","2"),Map.entry("entry-price","default"));
+    static List<String> fields(List<String> base) {
+        var result=new ArrayList<>(base);
+        result.addAll(DEFAULTS.keySet());
+        return result.stream().filter(k->!GLOBAL.contains(k)).toList();
+    }
+    static List<String> keys(List<String> base) {
+        var result=new ArrayList<>(base);
+        for(String side:List.of("call","put"))
+            for(String key:fields(base)) result.add(side+"-"+key);
+        return List.copyOf(result);
+    }
+    static Function<String,String> resolve(Function<String,String> lookup,String side) {
+        return key->{
+            if(GLOBAL.contains(key)) return lookup.apply(key);
+            String value=lookup.apply(side+"-"+key);
+            if(value!=null && !value.equals("inherit")) return value;
+            return DEFAULTS.containsKey(key)?DEFAULTS.get(key):lookup.apply(key);
+        };
+    }
+}

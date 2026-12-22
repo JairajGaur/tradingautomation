@@ -25,7 +25,7 @@
 </fieldset>
 <footer><button type="submit">Save notification settings</button><output role="status" id="notif-status"></output></footer>
 </form></details>
-<details id="limits"><summary><strong>Play symbols &amp; guardrails</strong><span id="scope">{{mode}} settings</span><em id="source"></em></summary>
+<details id="limits"><summary><strong>Play symbols &amp; guardrails · CALL / PUT</strong><span id="scope">{{mode}} settings</span><em id="source"></em></summary>
 <p>Changes apply from the next {{mode}} cycle, including exit checks on open positions. Existing targets and journal balances stay in place. Saved changes override startup values for this journal.</p>
 <form autocomplete="off" id="settings">
 <footer><button type="submit">Save changes</button><button type="button" id="reset" class="secondary">Restore startup values</button><output role="status"></output></footer>
@@ -98,22 +98,33 @@ function protectionEditor(initial){
  const original=update();
  return {box,value:()=>{const next=update();return next===original?initial:next}};
 }
-const protection=protectionEditor(state.values['protection-steps']);
+
 const groups=[
- ['Symbols & signals',
+ ['Strategy',
+ ['mode','Trading mode']],
+ ['Stock plays · Eastern',
+ ['orb-gate','Require confirmed stock ORB','On requires a confirmed breakout and a qualifying option setup. Off lets option setups trigger independently of the range.'],
+ ['range-minutes','Opening range (minutes)','1–60 from 09:30'],
+ ['confirmation-minutes','ORB confirmation (minutes)','1–30, must divide the opening range.']],
+ ['Option plays',
+ ['setups','Enabled option setups']],
+ ['Stock indicators',
+ ['stock-ema','M1 EMA600 direction'],['stock-break','M15 break and M5 confirmation','Requires EMA600 direction.'],['stock-trend','M15 EMA9/20 direction'],
+ ['min-stock-adx','Minimum stock M5 ADX (14)','Range 0–100. 0 disables.']],
+ ['Stock Supertrend · 7/3',
+ ['st-levels','Check stock levels before entry','Wait for source closes and M1 confirmation on continuations.'],
+ ['st-frames','Stock timeframes in minutes','Include 1. Each value must divide 60.'],
+ ['min-reward-risk','Minimum stock reward / risk','Distance to opposing level divided by distance to M1 ST'],
+ ['st-exits','Exit profitable trades on confirmed stock rejection','Also raises the stop to at least entry when room runs out or M1 lags.'],
+ ['fresh-stock-stop','Fresh breakout stock stop']],
+ ['Option indicators',
+ ['entry-st-period','Option entry ST period','1–50'],['entry-st-factor','Option entry ST multiplier'],['green-bars','Consecutive green option ST bars','2–15'],
+ ['stop-st-period','Option stop ST period','1–50'],['stop-st-factor','Option stop ST multiplier'],
+ ['ema-fast','Option fast EMA period'],['ema-slow','Option slow EMA period','Higher than fast, up to 60'],['entry-price','Option entry limit']],
+ ['Symbols & strikes',
  ['symbols','Play symbols','Comma-separated roots, in scan order'],
  ['next-day-eligible','Next-day fallback symbols','If today has no expiry, allow tomorrow’s listed expiry for these symbols. Leave blank for none. After a guarded rollover, all symbols use the next listed expiry.'],
- ['setups','Enabled setups'],
  ['max-otm','OTM strikes beyond ATM','0–20']],
- ['Opening range · Eastern',
- ['range-gate','Restrict all plays to outside the range','Off keeps Play 5 independent. On requires every CALL above the high and every PUT below the low, including manual entries.'],
- ['range-minutes','Opening range (minutes)','1–60 from 09:30'],
- ['confirmation-minutes','Play 5 confirmation (minutes)','1–30, must divide the range. Option checks remain M1.']],
- ['Underlying Supertrend · 7/3',
- ['st-levels','Check levels before entry','Wait for source closes and M1 confirmation on continuations.'],
- ['st-frames','Timeframes in minutes','Include 1. Each value must divide 60.'],
- ['min-reward-risk','Minimum stock reward / risk','Distance to opposing level divided by distance to M1 ST'],
- ['st-exits','Exit profitable trades on confirmed rejection','Also raises the stop to at least entry when room runs out or M1 lags. Independent of the entry filter.']],
  ['Broker reconciliation',
  ['external-closures','Reconcile verified external closes','Only exact single-contract fills. Unclear holdings block entries.']],
  ['Portfolio limits',
@@ -130,63 +141,195 @@ const groups=[
  ['Premiums & protection',
  ['min-premium','Minimum premium ($)'],['max-premium','Maximum premium ($)'],['target-pct','Profit target (%)'],
  ['stop-buffer-pct','Supertrend buffer (%)'],['protection-steps'],
- ['fresh-stock-stop','Fresh breakout stock stop'],['auto-distance','Apply gap limits to auto entries'],
+ ['auto-distance','Apply gap limits to auto entries'],
  ['max-entry-gap-pct','Wait above gap (%)'],['skip-gap-pct','Skip above gap (%)']],
- ['Automatic entry filters',
- ['min-stock-adx','Minimum stock M5 ADX (14)','Fresh, Reversal, Continuation and ORB. Range 0–100. 0 disables.'],
- ['require-new-flip-after-loss','Require new flip after losing stop','Applies to Fresh, Continuation and ORB across strikes on the same underlying and side.']],
- ['Data & volume',
+ ['Option entry filters',
+ ['require-new-flip-after-loss','Require new option flip after losing stop','Applies to Fresh, Continuation and Plain Option across strikes on the same underlying and side.']],
+ ['Option data & volume',
  ['max-quote-age-ms','Quote age limit (ms)'],['min-active-bars','Active bars out of 15'],['min-volume-15m','15-bar volume'],
  ['min-volume-1m','Latest minute volume'],['min-relative-volume','Relative volume (×)']]];
-for(const [title,...fields] of groups){
+const sides=['call','put'],panels={},controls={},names={},tabs={},defaults={...state.values,...state.defaults};
+function orbValue(source){
+ const value=source['orb-gate'];
+ if(value==='true'||value==='false')return value;
+ return String(source['range-gate']==='true'||source.setups.toLowerCase().split(',').map(x=>x.trim()).includes('orb'));
+}
+const sharedDefaults={...defaults,'orb-gate':orbValue(defaults)};
+const el=(tag,text='')=>{const node=document.createElement(tag);node.textContent=text;return node};
+const insert=node=>form.insertBefore(node,form.querySelector('footer'));
+const nav=el('div');nav.className='switcher';insert(nav);
+function action(text,fn){const b=el('button',text);b.type='button';b.onclick=fn;return b}
+function show(id){
+ for(const key in panels){
+  panels[key].hidden=key!==id;
+  tabs[key].setAttribute('aria-pressed',String(key===id));
+ }
+ if(id==='compare')compare();
+}
+for(const [id,title] of Object.entries({compare:'Compare',call:'CALL',put:'PUT',global:'Account & session'})){
+ const panel=panels[id]=el('section');panel.id='sheet-'+id;panel.className='settings-sheet';insert(panel);
+ nav.append(tabs[id]=action(title,()=>show(id)));
+}
+const descriptions={stock:'Stock + Option',option:'Option Only',plain:'Plain Option',custom:'Custom',off:'Disabled'};
+const help={stock:'Requires stock direction, confirmed changes and M15 trend. The PUT rejection play keeps its existing exceptions.',
+ option:'Uses Fresh, Reversal or Continuation on the option. Stock filters and stock exits are inactive.',
+ plain:'No named setup or stock filters. Uses the option breakout, rising Supertrend, EMA and volume. Spot selects strikes.',
+ custom:'Choose individual stock checks. Set ADX to zero to disable that filter.',
+ off:'No new entries. Pending entries are cancelled on reconciliation. Open positions remain managed.'};
+const fieldsByKey=new Map(groups.flatMap(g=>g.slice(1)).map(f=>[f[0],f]));
+const directional=k=>'call-'+k in state.values;
+function build(side,source){
+ const panel=panels[side],prefix=side==='global'?'':side+'-';
+ panel.replaceChildren();controls[side]={};
+ if(prefix){
+  const tools=el('div');tools.className='tools';
+  const other=side==='call'?'put':'call';
+  tools.append(action('Copy from '+other.toUpperCase(),()=>{if(confirm('Replace this draft with the other direction’s settings?'))build(side,read(other))}),
+    action('Restore shared defaults',()=>build(side,sharedDefaults)));
+  panel.append(tools,el('p'));
+ }
+ for(const [title,...fields] of groups){
  const box=document.createElement('fieldset');box.append(document.createElement('legend'));box.firstChild.textContent=title;
  for(const [key,label,hint] of fields){
-  if(key==='protection-steps'){box.append(protection.box);continue}
+  if(Boolean(prefix)!==directional(key))continue;
+  const initial=source[key],register=(value,node,field)=>controls[side][key]={value,node,field};
+  names[key]=label||'Progressive protection';
+  if(key==='protection-steps'){const protection=protectionEditor(initial);box.append(protection.box);register(protection.value,protection.box);continue}
   if(key==='setups'){
    const block=document.createElement('fieldset');block.className='setup-list';
    const legend=document.createElement('legend');legend.textContent=label;block.append(legend);
-   const enabled=state.values.setups.toLowerCase().split(',').map(s=>s.trim());
-   for(const [id,name] of [['fresh','Fresh Breakout'],['reversal','Reversal'],['continuation','Continuation'],['wick','Whack-a-Mole'],['orb','Play 5 · Opening range breakout']]){
+   const enabled=initial.toLowerCase().split(',').map(s=>s.trim());
+   for(const [id,name] of [['fresh','Fresh Breakout'],['reversal','Reversal'],['continuation','Continuation']]){
     const item=document.createElement('label'),check=document.createElement('input');
-    check.type='checkbox';check.name='setups';check.value=id;check.checked=enabled.includes(id);
+    check.type='checkbox';check.name=prefix+'setups';check.value=id;check.checked=enabled.includes(id);
     item.append(check,name);block.append(item);
    }
    const note=document.createElement('span');note.setAttribute('role','status');
-   function explain(){
-    const any=block.querySelector('input:checked');
-    note.className=any?'':'loss';
-    note.textContent=any?'Clear all and save to pause new trades.':'No setups selected. Saving blocks new entries and requests cancellation of pending entries. Protective exits stay active.';
-   }
-   block.addEventListener('change',explain);block.append(note);explain();box.append(block);continue;
+   block.append(note);box.append(block);
+   register(()=>Array.from(panel.querySelectorAll('input[name="'+prefix+'setups"]:checked'),c=>c.value).join(','),block);continue;
   }
-  const row=document.createElement('label');row.textContent=label;
-  const value=state.values[key],flag=['range-gate','st-levels','st-exits','external-closures','paper-guardrails','fresh-stock-stop','auto-distance','require-new-flip-after-loss'].includes(key);
-  const field=document.createElement(flag?'select':'input');field.name=key;
+  const row=document.createElement('label');row.className='setting-field';
+  row.append(el('span',label));row.firstChild.className='field-caption';
+  const value=initial,flag=['stock-ema','stock-break','stock-trend','orb-gate','st-levels','st-exits','external-closures','paper-guardrails','fresh-stock-stop','auto-distance','require-new-flip-after-loss'].includes(key);
+  const choices=key==='mode'?descriptions:key==='entry-price'?{default:'Use startup setting',close:'Signal close',ema:'Above slow EMA'}:null;
+  const field=document.createElement(flag||choices?'select':'input');field.name=prefix+key;
+  register(()=>(field.dataset.customDraft??field.value).trim(),row,field);
+  if(choices)for(const [id,title] of Object.entries(choices))field.add(new Option(title,id));
+  else
   if(flag){field.add(new Option('On','true'));field.add(new Option('Off','false'))}
   else if(['entry-start','roll-time','entry-end','exit-time'].includes(key))field.type='time';
   else if(!['st-frames','symbols','next-day-eligible','setups','protection-steps'].includes(key)){
-   field.type='number';field.min='0';field.step=['min-reward-risk','initial-balance','daily-profit-goal','daily-max-drawdown','daily-loss-limit','min-premium','max-premium','min-relative-volume'].includes(key)||key.endsWith('-pct')?'0.01':'1';
-  }else row.className='wide';
+   field.type='number';field.min='0';field.step=['min-reward-risk','initial-balance','daily-profit-goal','daily-max-drawdown','daily-loss-limit','min-premium','max-premium','min-relative-volume'].includes(key)||key.endsWith('-factor')||key.endsWith('-pct')?'0.01':'1';
+  }else row.classList.add('wide');
+  if(key==='mode')row.classList.add('wide');
   field.required=key!=='next-day-eligible';field.value=flag?value.toLowerCase():value;
-  row.append(field);if(hint){const note=document.createElement('span');note.textContent=hint;row.append(note)}
+  row.append(field);if(hint){const note=el('span',hint);note.className='field-hint';row.append(note)}
   box.append(row);
  }
- form.insertBefore(box,form.querySelector('footer'));
+ if(title==='Stock plays · Eastern'&&side==='put'){
+  const wick=el('fieldset');wick.className='setup-list';
+  wick.append(el('legend','Stock-triggered PUT setup'));
+  const label=el('label'),check=el('input');
+  check.type='checkbox';check.name='put-setups';check.value='wick';check.checked=source.setups.toLowerCase().split(',').map(s=>s.trim()).includes('wick');
+  label.append(check,'Whack-a-Mole · 5M stock rejection');wick.append(label);box.append(wick);
+ }
+ if(box.children.length>1)panel.append(box);
+ }
+ if(prefix){panel.onchange=()=>sync(side);sync(side)}
 }
+function read(side){return Object.fromEntries(Object.entries(controls[side]).map(([k,c])=>[k,c.value()]))}
+const stockKeys=['stock-ema','stock-break','stock-trend','min-stock-adx','fresh-stock-stop','orb-gate','range-minutes','confirmation-minutes','st-levels','st-frames','min-reward-risk','st-exits'];
+function sync(side){
+ const c=controls[side],v=read(side),m=v.mode,noStock=['plain','option'].includes(m);
+ const block=c.setups.node;
+ const setups=panels[side].querySelectorAll('input[name="'+side+'-setups"]');
+ for(const input of setups){
+  input.disabled=m==='off'||m==='plain'||(noStock&&input.value==='wick');
+ }
+ const active=Array.from(setups).filter(input=>input.checked&&!input.disabled);
+ const paused=m==='off'||(m!=='plain'&&!active.length);
+ const optionCount=active.filter(input=>input.value!=='wick').length;
+ const wickActive=active.some(input=>input.value==='wick');
+ block.querySelector('span').textContent=paused?'New '+side.toUpperCase()+' entries paused':m==='plain'?'Named setups bypassed':optionCount+' option setups active'+(wickActive?' · Whack-a-Mole active':'');
+ panels[side].querySelector('p').textContent=help[m];
+ for(const key of stockKeys){
+  const item=c[key];
+  const field=item.field;
+  const required=m==='stock'&&key.startsWith('stock-');
+  if(required && field.dataset.customDraft===undefined){
+   field.dataset.customDraft=field.value;
+   field.value='true';
+  }else if(!required && field.dataset.customDraft!==undefined){
+   field.value=field.dataset.customDraft;
+   delete field.dataset.customDraft;
+  }
+  field.disabled=noStock||m==='off'||(['range-minutes','confirmation-minutes'].includes(key)&&v['orb-gate']!=='true')||key.startsWith('stock-')&&(m!=='custom'||key==='stock-break'&&v['stock-ema']==='false');
+
+ }
+ // Hide groups that have no visible fields in the selected mode.
+ for(const group of panels[side].querySelectorAll(':scope > fieldset')){
+  group.hidden=Array.from(group.children).slice(1).every(item=>item.hidden);
+ }
+ tabs[side].textContent=side.toUpperCase()+(paused?' · Paused':'');
+}
+function effective(side,key){
+ const c=controls[side],m=c.mode.value();
+ if(key==='mode')return descriptions[m];
+ if(m==='off')return '—';
+ if(key==='setups')return m==='plain'?'Bypassed':Array.from(c.setups.node.querySelectorAll('input:checked:enabled'),i=>i.parentElement.textContent).join(', ')||'None';
+ if(key==='wick'){
+  const wick=panels[side].querySelector('input[value=wick]');
+  return !wick?'—':wick.disabled?'Inactive':wick.checked?'On':'Off';
+ }
+ if(key.startsWith('stock-')&&m==='stock')return 'On';
+ if(c[key].field?.disabled)return 'Inactive';
+ const field=c[key].field;
+ return field?.selectedOptions?.[0]?.textContent||c[key].value();
+}
+function compare(){
+ const panel=panels.compare;panel.replaceChildren();
+ function row(a,b,c,heading=false){
+  const r=el('div');r.className='matrix'+(heading?' heading':b!==c?' different':'');
+  r.append(el('strong',a),el('span',b),el('span',c));panel.append(r);
+ }
+ for(const [title,...fields] of groups){
+  const applicable=fields.filter(([key])=>key in controls.call);
+  if(!applicable.length)continue;
+  row(title,'CALL','PUT',true);
+  for(const [key] of applicable)row(names[key],effective('call',key),effective('put',key));
+  if(title==='Stock plays · Eastern')row('Whack-a-Mole',effective('call','wick'),effective('put','wick'));
+ }
+ if(state.scan?.bar){
+  row('Last scan · '+state.scan.bar.replace('T',' ')+' ET','CALL','PUT',true);
+  for(const key of Object.keys(state.scan).filter(k=>k.endsWith(' CALL')))row(key.split(' ')[0],state.scan[key],state.scan[key.replace(' CALL',' PUT')]);
+  panel.append(el('p','Counts show the first failed check per strike. Candidates still need plan and portfolio approval.'));
+ }
+}
+build('global',state.values);
+for(const side of sides){
+ const source={...defaults};
+ for(const k of [...fieldsByKey.keys(),'range-gate'])if(directional(k)&&state.values[side+'-'+k]!=='inherit')source[k]=state.values[side+'-'+k];
+ source['orb-gate']=orbValue(source);
+ build(side,source);
+}
+const original=Object.fromEntries(Object.keys(controls).map(k=>[k,read(k)]));
+document.querySelector('#source').textContent=sides.every(s=>tabs[s].textContent.includes('Paused'))?'New trades paused':state.overridden?'Custom settings':'Startup values';
+show('compare');
+form.addEventListener('invalid',e=>show(e.target.closest('section').id.slice(6)),true);
 async function save(reset){
  const changes={},diff=[];
- const data=new FormData(form);
- data.set('protection-steps',protection.value());
- data.set('setups',data.getAll('setups').join(','));
- for(const [key,value] of data){
-  if(value.trim()!==state.values[key]){
-   changes[key]=value.trim();
-   if(key==='protection-steps'){
-    diff.push('Progressive protection → '+(value==='OFF'?'OFF':value.split(',').map(pair=>{
-     const [gain,floor]=pair.split('/');return '+'+gain+'% gain → '+floor+'% floor';
-    }).join(', ')));continue;
-   }
-   diff.push(key+'  '+state.values[key]+' → '+(value.trim()|| (key==='setups'?'PAUSE NEW TRADES':'none')));
+ for(const side in controls){
+  const v=read(side);
+  if(!reset&&side!=='global'&&(+v['ema-fast']>=+v['ema-slow']||+v['min-premium']>+v['max-premium']||+v['range-minutes']%+v['confirmation-minutes']!==0)){
+   show(side);statusLine.textContent='Check EMA order, premium bounds and opening range intervals.';return;
+  }
+  for(const [key,value] of Object.entries(v)){
+   if(original[side][key]===value)continue;
+   const full=side==='global'?key:side+'-'+key;
+   changes[full]=side!=='global'&&key!=='orb-gate'&&value===defaults[key]?'inherit':value;
+   // Removing the legacy ORB setup token must preserve the selected stock gate.
+   if(side!=='global'&&key==='setups')changes[side+'-orb-gate']=v['orb-gate'];
+   diff.push(side.toUpperCase()+' · '+(key==='setups'?'Enabled trade setups':names[key])+'  '+original[side][key]+' → '+(value||'none'));
   }
  }
  if(!reset&&!diff.length){statusLine.textContent='No changes';return}

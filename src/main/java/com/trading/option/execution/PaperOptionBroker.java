@@ -86,7 +86,7 @@ final class PaperOptionBroker extends OptionBroker {
             cancelLeg(stop?t.target():t.stop());
             return true;
         }
-        var next=OptionEngine.protectedPrice(p.fill,price,p.stop,state.limits());
+        var next=OptionEngine.protectedPrice(p.fill,price,p.stop,state.limits().contract(symbol));
         if(next.compareTo(p.stop)>0 && next.compareTo(t.plan().target())<0) {
             var old=p.stop;
             var updated=tighten(t,next,p.targetId);
@@ -113,7 +113,7 @@ final class PaperOptionBroker extends OptionBroker {
             var entry=read(t,t.entry());
             boolean newFill=entry.working();
             if(newFill) {
-                if(state.entriesPaused || state.limits().setups.isEmpty()) return;
+                if(state.entriesPaused || !state.limits().contract(t.plan().symbol()).enabled()) return;
                 if(ts!=p.submitted/60*60 || c.low().compareTo(entry.price())>0) return;
                 fill(t,t.entry(),entry.price());
             }

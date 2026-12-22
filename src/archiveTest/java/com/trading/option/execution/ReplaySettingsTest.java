@@ -39,7 +39,8 @@ class ReplaySettingsTest {
         var folder=Files.createDirectory(dir.resolve("paper"));
         var overrides=folder.resolve("strategy-overrides.json");
         var saved=new HashMap<String,String>();
-        for(var key:JournalSettings.KEYS) saved.put(key,env.getRequiredProperty("app.option-execution."+key));
+        for(var key:JournalSettings.KEYS) saved.put(key,JournalSettings.BASE.contains(key)
+                ?env.getRequiredProperty("app.option-execution."+key):"inherit");
         saved.putAll(Map.of("initial-balance","777","min-premium","1.00","max-premium","1.10","max-otm","1",
                 "paper-guardrails","true","symbols","AMD","setups","reversal,orb","auto-distance","true",
                 "st-frames","1,15","max-positions","2"));
@@ -57,10 +58,10 @@ class ReplaySettingsTest {
         assertTrue(OptionPlan.validPremium(new BigDecimal("5.00"),false,limits));
         assertFalse(OptionPlan.validPremium(BigDecimal.ZERO,false,limits));
         assertEquals(List.of("AMD"),limits.symbols);
-        assertEquals(List.of("reversal","orb"),limits.setups);
+        assertEquals(List.of("reversal"),limits.setups);
         assertEquals(List.of(1,15),limits.frames);
         assertTrue(limits.levels && limits.levelExits && limits.autoDistance && engine.ema20Entry);
-        assertFalse(limits.rangeGate);
+        assertTrue(limits.rangeGate);
         assertEquals(33,limits.minStockAdx);
         assertEquals(2,limits.positions);
         assertEquals(23,engine.rules.maxDrawdown().intValueExact());

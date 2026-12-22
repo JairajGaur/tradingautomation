@@ -23,7 +23,7 @@ final class ReplayTrace {
         if(active<limits.active || volume<limits.minVolume || last.volume()<limits.lastVolume) return "volume";
         if(BigDecimal.valueOf(last.volume()).multiply(BigDecimal.valueOf(15))
                 .compareTo(BigDecimal.valueOf(volume).multiply(limits.relativeVolume))<=0) return "relativeVolume";
-        var st=OptionSignals.supertrend(bars);
+        var st=OptionSignals.supertrend(bars,limits);
         if(st.get(n).direction()!=UP || st.get(n-1).direction()!=UP) return "notTwoGreen";
         if(st.get(n).supertrend().compareTo(st.get(n-1).supertrend())<=0) return "notRising";
         int flip=n;
@@ -94,7 +94,7 @@ final class ReplayTrace {
                     points.get(n).direction(),points.get(n).supertrend(),bars.get(flip).timestamp().atZone(zone).toLocalTime(),
                     bars.get(flip).high(),fast,ema[n-1],ema[n],bars.get(n-1).close(),bars.get(cross).timestamp().atZone(zone).toLocalDateTime(),
                     SetupEvaluator.classify(false,bars,ema,flip,cross),stop==null?null:OptionPlan.protectiveStop(stop,cfg),
-                    firstGate(bars,cfg,engine.ema20Entry),OptionSignals.evaluate(symbol,bars,null,engine.ema20Entry,cfg,opening.keyFor(1),false));
+                    firstGate(bars,cfg,engine.ema20Entry),OptionSignals.evaluate(symbol,bars,null,engine.ema20Entry,cfg,false));
         }
     }
 }

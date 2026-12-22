@@ -4,7 +4,7 @@ Read this first for work in `tradingautomation`. It supersedes the original root
 Updated for 1.0.2. Settings below describe the checked-in `src/main/resources/application.yml`.
 Check environment overrides and journal settings before inferring what a running instance does.
 
-**Options execution uses Supertrend 7/3 for entry and 7/2 for stop-loss (SL).**
+**Options execution defaults to Supertrend 7/3 for entry and 7/2 for stop-loss (SL).**
 The first number is the ATR period and the second is the multiplier. Both paper and
 broker execution use these settings independently of the shared alert configuration.
 
@@ -81,7 +81,12 @@ does not change execution entries.
   `scripts/market_awake.py` is an opt-in macOS idle-sleep guard (preview by default).
   It does not wake a sleeping Mac, change power schedules or start any worker.
 - `OptionSignals` checks stock direction against
-  EMA600, including break confirmation after a side change. Option entries use consecutive
+  EMA600, including break confirmation after a side change. Each scan rebuilds minute
+  directions from its completed stock window so a restart or a different prior scan
+  sequence cannot change confirmation for identical input. The execution cache retries
+  incomplete 15-minute M1 option windows in throttled batches of up to 20 selected strikes,
+  once per strike per minute. Only complete broker windows replace recent completed bars.
+  Unresolved gaps still block entry. Option entries use consecutive
   M1 data, activity and relative volume, **7/3 Supertrend** UP on two bars with a rising
   line, a close above the flip high, EMA9 above rising EMA20 and two closes above EMA20.
 - `EntryGuardrails` filters automatic Fresh, Reversal and Continuation candidates before
@@ -134,26 +139,53 @@ leaves position management separate. `NotificationControl` persists
 a restart. Paper Telegram delivery also verifies the configured channel against
 `channel.sha256` and retains unsent messages in the journal outbox.
 
+### Directional strategy rules
+
+New trading rules must support independent CALL and PUT configuration in the journal,
+side-by-side comparison, validated persistence, scan explanations and shared paper/broker
+evaluation. Add new settings to JournalSettings.BASE or DirectionRules.DEFAULTS and
+the editor. Only explicit portfolio, reconciliation and session settings belong in
+DirectionRules.GLOBAL. Test both sides, disabled states and old journal inheritance.
+Existing unprefixed settings remain defaults. Never migrate by writing live overrides.
+
+Stock + Option retains legacy checks. Custom allows independently switching EMA600,
+its break confirmation and M15 trend. Option Only keeps named option setups. Plain
+Option skips named setups. Both option modes still need a current spot for strike
+selection and valid option signals and stops. Only PUT supports the wick exception.
+A disabled direction blocks entries and cancels pending entries without closing holdings.
+A missing simulated minute leaves the prior protective stop intact.
+
+For archived comparison set ARCHIVE_PAPER_DAY and ARCHIVE_PAPER_COMPARE=true for
+ArchivePaperTest. Both temporary ledgers start at $1,000. The second enables Fresh,
+Reversal and Continuation for stock-confirmed calls with the stock ORB gate enabled,
+and Plain Option for puts.
+ARCHIVE_PAPER_GUARDRAILS=false runs both in research mode without affordability,
+position limits, rollover or session loss halts. Optional ARCHIVE_PAPER_SELECTIONS
+accepts comma-separated audit or roll selection suffixes. The default single replay
+retains its existing $500 settings.
+
 ### Opt-in opening range, Supertrend and reconciliation
 
-In the options journal, open **Play symbols & guardrails**. All new switches default
-off. The active route and account remain controlled outside the editor. A saved
+In the options journal, open **Play symbols & guardrails** and choose a direction. The active route and account remain controlled outside the editor. A saved
 change applies to the active engine on the next cycle, including open positions.
 
-- Play 5 (`orb`) uses its own opening range. Only the explicit `range-gate` switch
-  extends the restriction to other setups, previews and manual bracket requests.
-  Use the underlying from 09:30 ET, default 5 minutes. Missing opening or intervening
-  minutes block range-dependent entries. A close must be strictly above ORH for calls or below ORL
-  for puts. The first outside close establishes a leg. Play 5 needs a directional
-  retest or a follow-through close beyond the first bar's extreme on the next bar.
-  Confirmation defaults to M1 and must divide the range. Existing option M1,
-  volume, EMA, ST, ADX, expiry and bracket checks still apply. The existing stock
-  wick exception has priority. A qualifying ORB takes precedence over normal setups.
-  The independent alert settings are unchanged.
+- ORB is a stock entry gate under **Stock plays**, configurable for CALL and PUT via
+  `call-orb-gate` and `put-orb-gate`. When enabled, require a confirmed underlying
+  breakout in addition to the selected option setup, including on previews and manual
+  bracket requests. Default 5 minutes from 09:30 ET, M1 confirmation. The first outside
+  close opens a leg. A directional retest or immediate follow-through beyond the
+  breakout candle's extreme confirms it. The gate stays satisfied while the stock
+  remains outside on that leg, and resets on return to the range. Missing or zero-volume
+  minutes block the gate. Option entries retain Fresh, Reversal, Continuation or Wick
+  classification and existing signal keys. ORB alone cannot produce an option entry.
+  Legacy `orb` setup selections and `range-gate=true` inherit the new gate unless an
+  explicit directional ORB value is saved. Option Only and Plain Option bypass stock
+  gates. Stock and option indicators have separate journal groups. ORB market alert
+  settings are independent.
 - Underlying ST(7,3) entry checks use complete M1 and cached M15 source bars.
   Frames default to 1,5,15,30,60 minutes. Include 1 and use divisors of 60.
   Minimum room is 1.5 times the stock distance to M1 ST. Continuation requires
-  M1 ST beyond the confirmed broken bands. Play 5 also checks the range boundary.
+  M1 ST beyond the confirmed broken bands. The optional ORB gate also checks the range boundary.
   Confirmed directional wicks or repeat tests can qualify as reversal events.
   A new break or rejection after a closed trade can re-arm a continuation or reversal.
   Existing stop-related re-entry restrictions remain in force.

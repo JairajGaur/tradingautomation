@@ -71,7 +71,7 @@ public record OptionPlan(String symbol, BigDecimal limit, BigDecimal target, Big
         int side = c.type() == OptionContract.Type.CALL ? 1 : -1;
         boolean eligible=OptionContract.nearby(symbols,c.underlying(),c.expiry(),c.type(),spot,limits.depth)
                 .stream().anyMatch(x->x.occSymbol().equals(c.occSymbol()));
-        if (!eligible || (confirmedWick ? side!=-1 : spot.compareTo(ema)!=side)) {
+        if (!eligible || (confirmedWick ? side!=-1 : limits.stockEma && spot.compareTo(ema)!=side)) {
             throw new IllegalArgumentException("Strike or underlying EMA600 direction not eligible");
         }
         BigDecimal stop = protectiveStop(trend,limits);

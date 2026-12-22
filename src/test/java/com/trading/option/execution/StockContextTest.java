@@ -43,6 +43,27 @@ class StockContextTest {
             assertEquals(0,StockContext.opening(bars,cfg).side());
         }
     }
+    @Test void confirmedOrbRemainsValidForLaterOptionSignalsAndResetsOnReentry() {
+        var cfg=limits("1,5");
+        for(int side:List.of(1,-1)) {
+            var bars=new ArrayList<Candle>();
+            for(int i=0;i<5;i++) bars.add(bar(i,100,101,99,100));
+            bars.add(bar(5,100,102,98,100+2*side));
+            assertNull(StockContext.opening(bars,cfg).keyFor(side));
+            bars.add(side>0?bar(6,102,103,101,103):bar(6,98,99,97,97));
+            var confirmed=StockContext.opening(bars,cfg);
+            assertNotNull(confirmed.keyFor(side));
+            bars.add(bar(7,100+3*side,103,97,100+3*side));
+            assertEquals(confirmed,StockContext.opening(bars,cfg));
+            bars.add(bar(8,100,101,99,100));
+            assertNull(StockContext.opening(bars,cfg).keyFor(side));
+            bars.add(bar(9,100,102,98,100+2*side));
+            assertNull(StockContext.opening(bars,cfg).keyFor(side));
+            bars.add(side>0?bar(10,102,103,101,103):bar(10,98,99,97,97));
+            assertNotEquals(confirmed.leg(),StockContext.opening(bars,cfg).leg());
+        }
+    }
+
     @Test void confirmationWaitsForWholeConfiguredBucket() {
         var cfg=new OptionLimits(Map.of("range-minutes","10","confirmation-minutes","5")::get);
         var bars=new ArrayList<Candle>();

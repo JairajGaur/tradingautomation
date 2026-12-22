@@ -212,6 +212,69 @@ public class OptionBarDataManager {
         }
     }
 
+    private static final int ENTRY_WINDOW = 15;
+
+    // A successful batch may still be missing completed minutes. Retry selected
+    // strikes together once, sharing the recovery budget with individual readers.
+    public void recoverEntryMinutes(List<String> symbols, Instant last) {
+        long boundary = currentBoundary("M1");
+        if (last.getEpochSecond() + 60 != boundary) return;
+        // No full RTH window exists during the first fourteen completed minutes.
+        if (last.atZone(java.time.ZoneId.of("America/New_York")).toLocalTime()
+                .isBefore(java.time.LocalTime.of(9, 30).plusMinutes(ENTRY_WINDOW - 1))) return;
+        long slot = boundary / 60;
+        var pending = new java.util.LinkedHashMap<String, Cached>();
+        for (String symbol : symbols) {
+            String key = symbol + "|M1";
+            Cached old = cache.get(key);
+            if (old == null || old.boundary() != boundary || old.bars().size() < 61
+                    || completeWindow(old.bars(), last)) continue;
+            synchronized (key.intern()) {
+                if (java.util.Objects.equals(recoveryBoundary.put(key, slot), slot)) continue;
+            }
+            pending.put(symbol, old);
+            if (pending.size() == MAX_BATCH_SYMBOLS) break;
+        }
+        if (pending.isEmpty()) return;
+        try {
+            throttle();
+            if (currentBoundary("M1") != boundary) return;
+            // Only request the recent window plus space for a forming minute.
+            var result = marketDataService.fetchOptionBarsBatch(List.copyOf(pending.keySet()), ENTRY_WINDOW + 1, "M1");
+            int recovered = 0;
+            for (var symbol : pending.keySet()) {
+                var old = pending.get(symbol);
+                var bars = result.get(symbol);
+                if (bars == null || !completeWindow(bars, last)
+                        || bars.stream().anyMatch(c -> !symbol.equals(c.ticker()))) continue;
+                var first = last.minusSeconds((ENTRY_WINDOW - 1) * 60L);
+                var repaired = new ArrayList<Candle>();
+                for (var c : old.bars()) if (c.timestamp().isBefore(first)) repaired.add(c);
+                for (var c : bars) {
+                    if (!c.timestamp().isBefore(first) && !c.timestamp().isAfter(last)) repaired.add(c);
+                }
+                for (var c : old.bars()) if (c.timestamp().isAfter(last)) repaired.add(c);
+                if (repaired.size() < 61 || !completeWindow(repaired, last)) continue;
+                var updated = new Cached(List.copyOf(tail(repaired, old.count())), old.count(), boundary);
+                if (cache.replace(symbol + "|M1", old, updated)) recovered++;
+            }
+            log.debug("Option entry minutes recovered={} requested={} bar={}", recovered, pending.size(), last);
+        } catch (Exception e) {
+            log.warn("[OptionBarDataManager] Entry minute recovery failed for {} contracts", pending.size());
+        }
+    }
+
+    private static boolean completeWindow(List<Candle> bars, Instant last) {
+        int remaining = ENTRY_WINDOW;
+        for (int i = bars.size()-1; i >= 0; i--) {
+            Instant at = bars.get(i).timestamp();
+            if (at.isAfter(last)) continue;
+            if (!at.equals(last.minusSeconds((ENTRY_WINDOW - remaining) * 60L))) return false;
+            if (--remaining == 0) return true;
+        }
+        return false;
+    }
+
     /** Clears the entire option-bar cache (e.g. daily reset). */
     public void clear() {
         cache.clear();
@@ -236,7 +299,7 @@ public class OptionBarDataManager {
      * currently forming. When this advances, a new bar has begun and the cache for that
      * timeframe is stale. (Identical to the stock manager's boundary math.)
      */
-    private static long currentBoundary(String tf) {
+    long currentBoundary(String tf) {
         long nowSec = Instant.now().getEpochSecond();
         int minutes = Math.max(com.trading.service.TimeframeSupport.minutesOf(tf), 0);
         if (minutes > 0) {

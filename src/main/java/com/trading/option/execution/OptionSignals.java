@@ -13,11 +13,17 @@ import static com.trading.indicator.SupertrendCalculator.Direction.UP;
 /** Only completed one-minute candles are supplied here. PUTs also require rising premiums. */
 final class OptionSignals {
     static List<SupertrendCalculator.Point> supertrend(List<Candle> bars) {
-        return SupertrendCalculator.calculate(bars,7,BigDecimal.valueOf(3));
+        return supertrend(bars,OptionLimits.DEFAULT);
+    }
+    static List<SupertrendCalculator.Point> supertrend(List<Candle> bars,OptionLimits limits) {
+        return SupertrendCalculator.calculate(bars,limits.entryPeriod,limits.entryFactor);
     }
     // Stop levels are independent of the (7,3) setup, flip and breakout checks.
     static BigDecimal stopLine(List<Candle> bars) {
-        var point=SupertrendCalculator.latest(bars,7,BigDecimal.valueOf(2));
+        return stopLine(bars,OptionLimits.DEFAULT);
+    }
+    static BigDecimal stopLine(List<Candle> bars,OptionLimits limits) {
+        var point=SupertrendCalculator.latest(bars,limits.stopPeriod,limits.stopFactor);
         return point.direction()==UP && point.candle().volume()>0 ? point.supertrend() : null;
     }
 
@@ -50,7 +56,9 @@ final class OptionSignals {
         var eastern=java.time.ZoneId.of("America/New_York");
         var day=stock.get(size-1).timestamp().atZone(eastern).toLocalDate();
         var start=day.atTime(4,0).atZone(eastern).toInstant();
-        observed.keySet().removeIf(t->t.isBefore(stock.get(0).timestamp()));
+        // A direction is valid only for this EMA seed and completed candle history.
+        // A rolling window or corrected close can change even an overlapping minute.
+        observed.clear();
         BigDecimal ema=stock.get(0).close();
         int previous=0, beforeQuarter=0, side=0, consecutive=0;
         BreakConfirmation result=null;
@@ -58,8 +66,7 @@ final class OptionSignals {
             var bar=stock.get(i);
             ema=EmaCalculator.update(bar.close(),ema,600);
             int current=bar.close().compareTo(ema);
-            if(i>=599) observed.putIfAbsent(bar.timestamp(),current);
-            current=observed.getOrDefault(bar.timestamp(),current);
+            if(i>=599) observed.put(bar.timestamp(),current);
             if(!observed.containsKey(stock.get(i-1).timestamp()) || bar.timestamp().isBefore(start)) {
                 previous=current;
                 continue;
@@ -164,49 +171,58 @@ final class OptionSignals {
         return evaluate(symbol,bars,wick,ema20Entry,OptionLimits.DEFAULT);
     }
     static Signal evaluate(String symbol,List<Candle> bars,Instant wick,boolean ema20Entry,OptionLimits limits) {
-        return evaluate(symbol,bars,wick,ema20Entry,limits,null,false);
+        return evaluate(symbol,bars,wick,ema20Entry,limits,false);
     }
     static Signal evaluate(String symbol,List<Candle> bars,Instant wick,boolean ema20Entry,OptionLimits limits,
-                           String orb,boolean rejection) {
+                           boolean rejection) {
+        return evaluate(symbol,bars,wick,ema20Entry,limits,rejection,ignored->{});
+    }
+    static Signal evaluate(String symbol,List<Candle> bars,Instant wick,boolean ema20Entry,OptionLimits limits,
+                           boolean rejection,java.util.function.Consumer<String> reject) {
         int n=bars.size()-1;
-        if (n<60) return null;
+        if (n<60) return blocked(reject,"Short option history");
         var b=bars.get(n);
         var time=b.timestamp();
         long volume=0;
         int active=0;
         for (int i=n;i>n-15;i--) {
             var c=bars.get(i);
-            if (!time.equals(c.timestamp().plusSeconds((n-i)*60L))) return null;
+            if (!time.equals(c.timestamp().plusSeconds((n-i)*60L))) return blocked(reject,"Missing option minutes");
             volume+=c.volume();
             if (c.volume()>0) active++;
         }
         if (active<limits.active || volume<limits.minVolume || b.volume()<limits.lastVolume
                 || BigDecimal.valueOf(b.volume()).multiply(BigDecimal.valueOf(15))
-                .compareTo(BigDecimal.valueOf(volume).multiply(limits.relativeVolume))<=0) return null;
-        var st=supertrend(bars);
+                .compareTo(BigDecimal.valueOf(volume).multiply(limits.relativeVolume))<=0) return blocked(reject,"Volume");
+        var st=supertrend(bars,limits);
         if (st.get(n).direction()!=UP || st.get(n-1).direction()!=UP
-                || st.get(n).supertrend().compareTo(st.get(n-1).supertrend())<=0) return null;
+                || st.get(n).supertrend().compareTo(st.get(n-1).supertrend())<=0) return blocked(reject,"Supertrend direction or slope");
+        for(int i=2;i<limits.greenBars;i++)
+            if(st.get(n-i).direction()!=UP) return blocked(reject,"Green bar count");
         int flip=n;
         while (flip>0 && !st.get(flip).flip()) flip--;
-        if (flip==0 || b.close().compareTo(bars.get(flip).high())<=0) return null;
+        if (flip==0 || b.close().compareTo(bars.get(flip).high())<=0) return blocked(reject,"Flip high");
         BigDecimal[] fast=new BigDecimal[n+1], slow=new BigDecimal[n+1];
         fast[0]=slow[0]=bars.get(0).close();
         int cross=0;
         for (int i=1;i<=n;i++) {
-            fast[i]=EmaCalculator.update(bars.get(i).close(),fast[i-1],9);
-            slow[i]=EmaCalculator.update(bars.get(i).close(),slow[i-1],20);
+            fast[i]=EmaCalculator.update(bars.get(i).close(),fast[i-1],limits.fast);
+            slow[i]=EmaCalculator.update(bars.get(i).close(),slow[i-1],limits.slow);
             if (fast[i].compareTo(slow[i])>0 && fast[i-1].compareTo(slow[i-1])<=0) cross=i;
         }
         if (cross==0 || fast[n].compareTo(slow[n])<=0 || slow[n].compareTo(slow[n-1])<=0
-                || b.close().compareTo(slow[n])<=0 || bars.get(n-1).close().compareTo(slow[n-1])<=0) return null;
+                || b.close().compareTo(slow[n])<=0 || bars.get(n-1).close().compareTo(slow[n-1])<=0) return blocked(reject,"Option EMA");
         var at=bars.get(flip).timestamp();
-        var setup=SetupEvaluator.classify(wick!=null, bars, slow, flip, cross);
-        if(wick==null && orb!=null && limits.setups.contains("orb")) setup="orb";
-        else if(wick==null && rejection && limits.setups.contains("reversal")) setup="reversal";
-        if (!limits.setups.contains(setup)) return null;
-        String key=setup+"-"+(setup.equals("orb")?orb:(wick!=null ? wick : at));
-        var limit=ema20Entry ? entryLimit(slow[n],b.close()) : b.close();
-        if(limit==null || limit.compareTo(st.get(n).supertrend())<=0) return null;
+        var setup=limits.plain?"plain":SetupEvaluator.classify(wick!=null, bars, slow, flip, cross);
+        if(wick==null && rejection && limits.setups.contains("reversal")) setup="reversal";
+        if (!limits.plain && !limits.setups.contains(setup)) return blocked(reject,"No enabled setup");
+        String key=setup+"-"+(wick!=null ? wick : at);
+        var limit=limits.useEmaPrice(ema20Entry) ? entryLimit(slow[n],b.close()) : b.close();
+        if(limit==null || limit.compareTo(st.get(n).supertrend())<=0) return blocked(reject,"Entry below Supertrend");
         return new Signal(symbol,symbol+"-"+key,limit,volume,time,at);
+    }
+    private static Signal blocked(java.util.function.Consumer<String> reject,String reason) {
+        reject.accept(reason);
+        return null;
     }
 }

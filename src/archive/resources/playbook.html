@@ -86,7 +86,7 @@ footer{margin-top:36px;border-top:1px solid var(--line);border-bottom:0;padding:
 <header><div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#076353"/><path stroke="#acface" stroke-width="1.6" d="M10 13v16M18 6v18M26 10v17"/><path stroke="#acface" stroke-width="4.5" d="M10 17v8M18 10v10M26 14v8"/></svg>Trading Automation</div>
 <nav><a href="#checks">Entry checks</a><a href="#risk">Risk calculator</a><a href="#rules">Full rules</a><a href="http://127.0.0.1:8765/">History ↗</a></nav></header>
 <section class="intro" id="top"><div class="row"><div class="tag">Strategy reference &nbsp; / &nbsp; Long options</div><span class="badge">Read only · Eastern time</span></div>
-<h1>Option setups playbook</h1><p>Explore five plays, step through the candles and see what can block an entry.</p></section>
+<h1>Option setups playbook</h1><p>Explore four entry setups and the optional stock ORB gate, step through the candles and see what can block an entry.</p></section>
 <div id="plays" role="group" aria-label="Choose an illustrated setup"></div>
 <section class="board">
 <figure><div><div class="row"><strong id="instrument"></strong><span class="tag">Illustrative prices</span></div><div id="legend" class="legend"></div></div>
@@ -115,7 +115,7 @@ footer{margin-top:36px;border-top:1px solid var(--line);border-bottom:0;padding:
 <div class="metrics"><div class="metric">Initial stop<strong id="sl"></strong></div><div class="metric">Target<strong id="tp"></strong></div><div class="metric">Risk at stop<strong id="loss"></strong></div><div class="metric">Stop distance<strong id="gap"></strong></div></div>
 <p id="message" aria-live="polite"></p><p class="note">Risk assumes fills at the limit and stop, excluding fees and slippage. Actual losses can be larger.</p></section>
 <section id="rules" class="section"><div class="tag">From the repository playbook</div><h2>Full rules</h2>
-<p class="note">This page is a snapshot. Check the <a href="http://127.0.0.1:8080/options/journal?report=active">active journal ↗</a> for saved overrides. The four standard plays are enabled in the documented configuration. ORB is optional.</p>
+<p class="note">This page is a snapshot. Check the <a href="http://127.0.0.1:8080/options/journal?report=active">active journal ↗</a> for saved overrides. The four standard plays are enabled in the documented configuration. The directional stock ORB gate is optional.</p>
 <div id="reference"></div></section>
 <footer><span>Trading Automation &nbsp; / &nbsp; Options</span><a href="#top">Back to setups ↑</a></footer>
 </main>
@@ -149,11 +149,11 @@ const plays=[
  note:'PUT only. The usual stock direction and ADX checks are exempt. The purchased PUT must still pass its option checks.',
  closes:[48,51,55,53,56,58,54,57,58,54,52,41],level:63,
  events:[[0,'Stock context','Earlier M5 candles approach resistance.'],[9,'Rejection','The M5 candle closes below resistance with a long upper wick.'],[10,'Wait','Switch to completed M1 candles. The low still holds.'],[11,'Breakdown','A stock close below the rejection low permits a PUT check.']]},
- {name:'Opening range breakout',short:'ORB',key:'orb',desc:'A confirmed stock break outside the opening range can lead to a continuation or a retest.',
- steps:['Build the first 5 minutes of the stock session. Play 5 waits for a close outside the range.','Wait for a completed close above ORH for a CALL or below ORL for a PUT.','Confirm a directional retest or an immediate follow-through close past the first breakout candle’s extreme.'],
- note:'Optional. Only the separate global switch restricts other plays. Confirmation defaults to M1.',
+ {name:'Stock opening range gate',short:'ORB gate',key:'orb',desc:'A confirmed stock breakout is an additional prerequisite for enabled option setups when this gate is on.',
+ steps:['Build the first 5 minutes of the stock session. Wait for a close outside the range.','Wait for a completed close above ORH for a CALL or below ORL for a PUT.','Confirm a directional retest or an immediate follow-through close past the first breakout candle’s extreme.'],
+ note:'Optional per CALL or PUT. A confirmed leg remains eligible while outside. An enabled option setup must still qualify. Confirmation defaults to M1.',
  closes:[43,49,41,47,45,48,52,60,57,60,59,68],level:56,
- events:[[0,'Range forming','Wait for the opening minutes to complete.'],[4,'Range set','Mark the opening high and low.'],[7,'First break','The stock closes above the opening high.'],[8,'Wait','The next close does not clear the breakout high.'],[11,'Retest','Price tests the opening high and closes above it. Evaluate the CALL.']]}
+ events:[[0,'Range forming','Wait for the opening minutes to complete.'],[4,'Range set','Mark the opening high and low.'],[7,'First break','The stock closes above the opening high.'],[8,'Wait','The next close does not clear the breakout high.'],[11,'Retest','Price tests the opening high and closes above it. The ORB gate now permits evaluating enabled CALL option setups.']]}
 ];
 let selected=0;
 function choose(i){

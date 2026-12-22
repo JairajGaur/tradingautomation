@@ -24,20 +24,22 @@ final class OptionReport {
                 +fill.entryOrder()+" / "+fill.exitOrder()+(fill.execution().isBlank()?"":" · Fill "+fill.execution()))+"</em>";
     }
     static String setup(String key) {
+        if(key.contains("-plain-")) return "Plain Option";
         if(key.contains("-orb-")) return "Play 5 · ORB "+(key.contains("-retest-")?"retest":"continuation");
         if(key.contains("-fresh-")) return "Fresh Supertrend breakout";
         if(key.contains("-wick-")) return "Whack-a-Mole 5M";
         if(key.contains("-reversal-")) return "Reversal";
         return key.contains("-continuation-")?"Continuation":"Manual";
     }
-    static String signal(String mode,OptionSignals.Signal candidate,OptionPlan plan,OptionSignals.StockTrend trend) {
-        String confirmation=trend==null ? "5M rejection above EMA600 | 15M exempt"
+    static String signal(String mode,OptionSignals.Signal candidate,OptionPlan plan,OptionSignals.StockTrend trend,boolean orbConfirmed) {
+        String confirmation=trend==null ? (candidate.key().contains("-wick-")?"5M rejection above EMA600 | 15M exempt":"Stock M15 filter off")
                 : "Stock 15M EMA9 "+trend.ema9().stripTrailingZeros().toPlainString()
                 +(trend.direction()>0?" > ":" < ")+"EMA20 "+trend.ema20().stripTrailingZeros().toPlainString()
                 +" | closed "+time(trend.closedAt().getEpochSecond());
         String setup=setup(candidate.key());
         return mode+" SIGNAL | "+time(candidate.bar().plusSeconds(60).getEpochSecond())
-                +"\n"+label(plan.symbol())+" | "+setup+"\n"+confirmation+"\nLimit $"+plan.limit()
+                +"\n"+label(plan.symbol())+" | "+setup+"\n"+confirmation
+                +(orbConfirmed?"\nStock ORB confirmed":"")+"\nLimit $"+plan.limit()
                 +" | Target $"+plan.target()+" | Stop $"+plan.stop()+"\nSignal only. No fill confirmed.";
     }
     static String protection(OptionLedger.Position p,BigDecimal old,BigDecimal price,long millis) {
@@ -103,8 +105,8 @@ final class OptionReport {
             *{box-sizing:border-box}body{background:#f2f5f6;color:#162f40;font:15px/1.55 system-ui;margin:0}
             main{max-width:1180px;margin:5vh auto;padding:20px}header{background:#123247;color:white;border-radius:16px;padding:30px}
             h1{font-size:clamp(27px,4vw,44px);line-height:1.1;margin:12px 0}small{color:#8ee1d2;letter-spacing:2px;font-weight:700}
-            section{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin:18px 0 32px}
-            article,div{background:white;border:1px solid #dce5e8;border-radius:12px;overflow:auto}article{padding:17px}
+            .report-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:12px;margin:18px 0 32px}
+            .report-metrics article,.report-table{background:white;border:1px solid #dce5e8;border-radius:12px;min-width:0}.report-table{overflow-x:auto}.report-metrics article{padding:17px;overflow-wrap:anywhere}
             b{display:block;font-size:23px}.loss{color:#af3544}.gain{color:#007668}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
             td,th{text-align:left;padding:14px;white-space:nowrap;border-bottom:1px solid #e3eaed}th{background:#e7eef0;font-size:13px}
             p{color:#506877}tr:hover{background:#f5fbfb}h2{font-size:20px}em{font-style:normal;color:#587182;font-size:13px}
@@ -115,12 +117,12 @@ final class OptionReport {
         out.append(escape(String.valueOf(s.mode))).append("</small><h1>").append(escape(s.date))
             .append("</h1>Opening balance ").append(dollars(s.initial)).append(" &nbsp; · &nbsp; Open positions ")
             .append(s.positions.size()).append(s.drawdownHalt?" &nbsp; · &nbsp; Daily drawdown halt":"").append(s.profitHalt?" &nbsp; · &nbsp; Profit halt reached":"")
-            .append("</header><section><article>Gross P&amp;L<b class='").append(s.realized().signum()<0?"loss":"gain")
+            .append("</header><section class='report-metrics'><article>Gross P&amp;L<b class='").append(s.realized().signum()<0?"loss":"gain")
             .append("'>").append(dollars(s.realized())).append("</b></article><article>Realized balance<b>")
             .append(dollars(s.initial.add(s.realized()))).append("</b></article><article>Closed trades<b>").append(count)
             .append("</b></article><article>Win rate<b>").append(count==0?"—":String.format(Locale.ROOT,"%.1f%%",wins*100.0/count))
             .append("</b></article><article>Max drawdown<b>").append(dollars(s.drawdown))
-            .append("</b></article></section><h2>Closed trades</h2><div><table><thead><tr>");
+            .append("</b></article></section><h2>Closed trades</h2><div class='report-table'><table><thead><tr>");
         for(String col:List.of("Contract","Setup","Entry ET","Exit ET","Exit minus entry","Exit reason","Gross P&L"))
             out.append("<th>").append(escape(col)).append("</th>");
         out.append("</tr></thead><tbody>");

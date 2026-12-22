@@ -38,10 +38,17 @@ class ArchivePaperTest {
                     contracts.addAll(db.selection(root+"@"+requested+"-10",date));
                     if(contracts.isEmpty()) contracts.addAll(db.replayContracts(root,date,requested));
                 } else {
-                    contracts.addAll(db.selection(root,date));
+                    for(var suffix:System.getenv().getOrDefault("ARCHIVE_PAPER_SELECTIONS","").split(",")) {
+                        if(suffix.isBlank()) continue;
+                        if(!suffix.matches("(audit|roll)-[0-9]+")) throw new IllegalArgumentException("Invalid archive selection");
+                        var selection=db.selection(root+"@"+suffix,date);
+                        assertFalse(selection.isEmpty(),root+" missing "+suffix);
+                        contracts.addAll(selection);
+                    }
+                    if(contracts.isEmpty()) contracts.addAll(db.selection(root,date));
                     var next=date.plusDays(1);
                     while(!OptionEngine.tradingDay(next)) next=next.plusDays(1);
-                    contracts.addAll(db.selection(root+"@"+next+"-10",date));
+                    if(!System.getenv().containsKey("ARCHIVE_PAPER_SELECTIONS")) contracts.addAll(db.selection(root+"@"+next+"-10",date));
                 }
                 if(contracts.isEmpty()) {
                     System.out.println("No archived selection for "+root);
@@ -49,10 +56,11 @@ class ArchivePaperTest {
                 }
                 var stock=db.read(root,"M1",date.minusDays(14),date);
                 var quarters=db.read(root,"M15",date.minusDays(45),date);
-                if(stock.size()<600 || quarters.size()<20) {
+                if(stock.isEmpty()) {
                     System.out.println("Insufficient stock history for "+root);
                     continue;
                 }
+                System.out.println("Coverage "+root+" "+stock.get(stock.size()-1).timestamp()+" M15 "+(quarters.isEmpty()?"missing":quarters.get(quarters.size()-1).timestamp()));
                 history.put(root,stock);
                 history.put(root+":M15",quarters);
                 var byExpiry=new TreeMap<LocalDate,List<String>>();
@@ -72,8 +80,15 @@ class ArchivePaperTest {
     }
 
     @Test void replay() throws Exception {
+        if(Boolean.parseBoolean(System.getenv("ARCHIVE_PAPER_COMPARE"))) {
+            run("baseline");
+            run("directional");
+        } else run("standard");
+    }
+    private void run(String profile) throws Exception {
+        System.out.println("Paper profile "+profile);
         var timer=new SessionClock();
-        var path=dir.resolve("journal");
+        var path=dir.resolve(profile);
         var engine=new PaperMain(timer,path,null,json,m->true) {
             @Override LocalDate replayExpiry(){return requested;}
             @Override boolean listed(String root,LocalDate day){
@@ -91,30 +106,34 @@ class ArchivePaperTest {
                 return all.subList(Math.max(0,end-1200),end);
             }
         };
-        ReplaySettings.apply(ReplaySettings.environment(Path.of(".env")),engine);
+        ReplaySettings.apply(ReplaySettings.environment(Path.of(".env")),engine,profile);
         var rules=engine.rules;
         var limits=rules.limits();
-        load(limits);
+        if(chains.isEmpty()) load(limits);
         System.out.printf("Replay symbols=%s setups=%s autoDistance=%s maxOTM=%d range=%s levels=%s exits=%s positions=%d drawdown=%s roll=%s%n",
                 limits.symbols,limits.setups,limits.autoDistance,limits.depth,limits.rangeGate,limits.levels,limits.levelExits,
                 limits.positions,rules.maxDrawdown(),rules.roll());
-        assertEquals(10,limits.depth);
-        assertTrue(OptionPlan.validPremium(new java.math.BigDecimal("0.01"),false,limits));
-        assertTrue(OptionPlan.validPremium(new java.math.BigDecimal("5.00"),false,limits));
+        if(profile.equals("standard")) {
+            assertEquals(10,limits.depth);
+            assertTrue(OptionPlan.validPremium(new java.math.BigDecimal("0.01"),false,limits));
+            assertTrue(OptionPlan.validPremium(new java.math.BigDecimal("5.00"),false,limits));
+        }
         Set<String> signals=new HashSet<>();
         try(var book=new OptionLedger(path,date,json,engine.rules.limits().initial)) {
             var s=book.state;
             s.mode="PAPER";
             var broker=new PaperOptionBroker(s,engine.rules);
             assertEquals(!limits.paperGuardrails,s.research());
-            assertEquals(500,s.initial.intValueExact());
+            assertEquals(profile.equals("standard")?500:1000,s.initial.intValueExact());
             var end=date.atTime(engine.closeTime()).atZone(et).toInstant();
-            int reservations=0;
+            int reservations=0,maxConcurrent=0;
+            var maxCommitted=java.math.BigDecimal.ZERO;
+            var minimumCash=s.initial;
             var counts=new TreeMap<String,Integer>();
             var seen=new HashMap<Instant,Integer>();
             while(timer.time.isBefore(end)) {
                 engine.cycle(book,broker,true,true,true);
-                if(chains.containsKey("SPY") && engine.lastBar().equals(date.atTime(9,46).atZone(et).toInstant())) {
+                if(profile.equals("standard") && chains.containsKey("SPY") && engine.lastBar().equals(date.atTime(9,46).atZone(et).toInstant())) {
                     var expiry=engine.selectedExpiry("SPY",date);
                     if(expiry!=null && engine.data("SPY").size()>=600)
                         ReplayTrace.inspect(engine,engine.chain("SPY",expiry));
@@ -139,7 +158,7 @@ class ArchivePaperTest {
                     var last=engine.lastBar();
                     String outcome;
                     if(bars.size()<61 || !bars.get(bars.size()-1).timestamp().equals(last)) outcome="missing";
-                    else outcome=ReplayTrace.firstGate(bars,limits,engine.ema20Entry);
+                    else outcome=ReplayTrace.firstGate(bars,limits.contract(row.getKey()),engine.ema20Entry);
                     counts.merge(outcome,1,Integer::sum);
                 }
                 for(int i=0;i<4;i++) for(var p:List.copyOf(s.positions.values()))
@@ -147,8 +166,16 @@ class ArchivePaperTest {
                         new OptionLifecycle(book,broker,p).reconcile(timer.time.getEpochSecond(),p.flatten,true,false,()->null);
                 for(var p:s.positions.values()) if(p.submitted==timer.time.getEpochSecond()) reservations++;
 
+                var committed=s.positions.values().stream()
+                        .map(p->(p.fill==null?p.active.plan().limit():p.fill).movePointRight(2))
+                        .reduce(java.math.BigDecimal.ZERO,java.math.BigDecimal::add);
+                minimumCash=minimumCash.min(s.initial.add(s.realized()).subtract(committed));
+                maxCommitted=maxCommitted.max(committed);
+                maxConcurrent=Math.max(maxConcurrent,s.positions.size());
+                s.markEquity();
                 timer.time=timer.time.plusSeconds(60);
             }
+            System.out.println("Peak committed="+maxCommitted+" minimum cash="+minimumCash+" concurrent="+maxConcurrent);
             System.out.println("Option bar diagnostics "+counts+" alerts="+s.alerted.size()+" peak="+s.peak+" halted="+s.drawdownHalt);
             for(var trade:s.trades) {
                 assertTrue(signals.add(trade.signal()));
@@ -161,7 +188,8 @@ class ArchivePaperTest {
                     losses.signum()==0?"n/a":grossWins.divide(losses,java.math.MathContext.DECIMAL32));
             System.out.printf("%s %s contracts=%d scans=%d gaps=%d reservations=%d trades=%d gross=%s drawdown=%s open=%d%n",
                     chains.keySet(),date,chains.values().stream().flatMap(m->m.values().stream()).mapToInt(List::size).sum(),s.checks,s.gaps,reservations,s.trades.size(),s.realized(),s.drawdown,s.positions.size());
-            if(!limits.setups.isEmpty()) assertTrue(s.checks>0);
+            if(!limits.paused()) assertTrue(s.checks>0);
+            System.out.println("Unresolved "+s.positions.keySet());
             assertTrue(s.positions.isEmpty());
             for(var t:s.trades) System.out.println(OptionReport.setup(t.signal())+" "+t.ticket().plan().symbol()+" "+OptionReport.time(t.opened())+" "+OptionReport.time(t.closed())+" "+t.entry()+"->"+t.exit()+" "+t.reason()+" "+t.pnl());
         }

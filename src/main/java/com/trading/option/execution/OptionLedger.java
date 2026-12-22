@@ -98,7 +98,7 @@ final class OptionLedger implements AutoCloseable {
         transient boolean entriesPaused;
         boolean entriesHalted() {
             if(entriesPaused || positions.values().stream().anyMatch(p->p.review)) return true;
-            if(limits().setups.isEmpty()) return true;
+            if(limits().paused()) return true;
             if(research) return false;
             if(drawdownHalt || goalReached() || entryLimitHalt) return true;
             int streak=0;
@@ -134,7 +134,7 @@ final class OptionLedger implements AutoCloseable {
             return profitHalt;
         }
         boolean cancelPending(LocalDate expiry,java.time.Instant now) {
-            if(entriesPaused || limits().setups.isEmpty() || positions.values().stream().anyMatch(p->p.review)) return true;
+            if(entriesPaused || limits().paused() || positions.values().stream().anyMatch(p->p.review)) return true;
             if(research) {
                 var et=now.atZone(java.time.ZoneId.of("America/New_York"));
                 return expiry.isBefore(et.toLocalDate()) || !et.toLocalTime().isBefore(close.minusMinutes(limits().paperExitMinutes));
@@ -161,7 +161,7 @@ final class OptionLedger implements AutoCloseable {
         void reserve(Ticket ticket,String key,long now) throws IOException {
             String etf=root(ticket);
             if(positions.containsKey(etf)) throw new FileAlreadyExistsException("Unresolved option order for "+etf);
-            if(full() || !limits().symbols.contains(etf) || !affordable(ticket.plan())
+            if(full() || !limits().contract(ticket.plan().symbol()).enabled() || !limits().symbols.contains(etf) || !affordable(ticket.plan())
                     || trades.stream().anyMatch(t->key.equals(t.signal())))
                 throw new IllegalStateException("Session risk or repeat signal");
             Position p=new Position();

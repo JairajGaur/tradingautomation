@@ -176,7 +176,7 @@ h3{font-size:.9rem;font-weight:600;color:var(--text);margin:1.25rem 0 .5rem}
           <button class="setup-tab" onclick="setSetup('reversal')"><span class="badge badge-reversal">2</span> Reversal</button>
           <button class="setup-tab" onclick="setSetup('continuation')"><span class="badge badge-continuation">3</span> Continuation</button>
           <button class="setup-tab" onclick="setSetup('wick')"><span class="badge badge-wick">4</span> Whack-a-Mole</button>
-          <button class="setup-tab" onclick="setSetup('orb')"><span class="badge badge-orb">5</span> ORB</button>
+          <button class="setup-tab" onclick="setSetup('orb')"><span class="badge badge-orb">Stock</span> ORB gate</button>
         </div>
 
         <!-- Fresh / Reversal / Continuation share the same stock checks -->
@@ -249,27 +249,27 @@ h3{font-size:.9rem;font-weight:600;color:var(--text);margin:1.25rem 0 .5rem}
         </div>
 
         <div class="setup-panel" id="panel-orb">
-          <div class="stock-note"><strong>Opening range gate.</strong> Play 5 uses its own range. Only the separate global switch restricts other plays, previews and manual entries.</div>
+          <div class="stock-note"><strong>Opening range gate.</strong> Enable this stock gate separately for CALL and PUT. An enabled option setup must also qualify.</div>
           <div class="checklist">
             <div class="check-item">
               <div class="check-icon">🏁</div>
               <div>
                 <div class="check-title">Build the opening range</div>
-                <div class="check-desc">ORH and ORL from 09:30–09:34 M1 underlying candles. Missing or zero-volume minutes invalidate the check. Require a strict close above ORH (CALL) or below ORL (PUT). Inside or on a boundary blocks Play 5.</div>
+                <div class="check-desc">ORH and ORL from 09:30–09:34 M1 underlying candles. Missing or zero-volume minutes invalidate the check. Require a strict close above ORH (CALL) or below ORL (PUT). Inside or on a boundary blocks ORB-gated entries.</div>
               </div>
             </div>
             <div class="check-item">
               <div class="check-icon">✅</div>
               <div>
                 <div class="check-title">Confirmation</div>
-                <div class="check-desc">Defaults to M1 confirmation. Range configurable 1–60 min, confirmation 1–30 min (must divide range). First outside close establishes a leg. A close inside re-arms the leg. A completed ORB trade consumes that leg across strikes. Earliest outside close with 5-min range: 09:36. Earliest Play 5 confirmation: 09:37.</div>
+                <div class="check-desc">Defaults to M1 confirmation. Range configurable 1–60 min, confirmation 1–30 min (must divide range). First outside close establishes a leg. A retest or immediate follow-through confirms the leg. It remains valid for later qualifying option setups while the stock stays outside. A close inside re-arms the leg. Earliest outside close with 5-min range: 09:36. Earliest ORB confirmation: 09:37.</div>
               </div>
             </div>
             <div class="check-item">
               <div class="check-icon">📐</div>
               <div>
                 <div class="check-title">EMA600 + M15 EMA9/20 + ADX ≥ 20</div>
-                <div class="check-desc">Stock direction checks still apply for ORB. Same rules as Fresh Breakout.</div>
+                <div class="check-desc">The selected setup still follows its applicable stock and option indicator rules.</div>
               </div>
             </div>
           </div>
@@ -312,13 +312,13 @@ h3{font-size:.9rem;font-weight:600;color:var(--text);margin:1.25rem 0 .5rem}
             <div class="check-icon">🛡️</div>
             <div>
               <div class="check-title">Setup classification</div>
-              <div class="check-desc">Priority: <strong>Wick → Reversal → Fresh → Continuation</strong>. An enabled qualifying ORB supersedes for non-Wick. An enabled stock ST rejection can assign Reversal. Disabling a higher-priority label does not auto-select the next.
+              <div class="check-desc">Priority: <strong>Wick → Reversal → Fresh → Continuation</strong>. The optional ORB stock gate must also pass. An enabled stock ST rejection can assign Reversal. Disabling a higher-priority label does not auto-select the next.
               <br><br>
               <span class="badge badge-fresh">Fresh</span> Age ≤ 3 min · separation ≤ 3 min · Reversal wins if its conditions also hold.<br>
               <span class="badge badge-reversal">Reversal</span> Age ≤ 15 min · separation ≤ 5 min · close 2 bars back ≤ EMA20.<br>
               <span class="badge badge-continuation">Continuation</span> Age ≥ 5 min · close > prior high · pullback bar (low ≤ EMA20) in bars 2–5 back.<br>
               <span class="badge badge-wick">Wick</span> Stock M5 upper-wick rejection + M1 breakdown. PUT only.<br>
-              <span class="badge badge-orb">ORB</span> Confirmed close outside opening range on the confirmed timeframe.
+              <span class="badge badge-orb">ORB</span> Stock gate for enabled setups. Requires a confirmed breakout outside the range.
               </div>
             </div>
           </div>
@@ -420,7 +420,7 @@ h3{font-size:.9rem;font-weight:600;color:var(--text);margin:1.25rem 0 .5rem}
         <div class="checklist">
           <div class="check-item"><div class="check-icon">🔁</div><div><div class="check-title">Same contract, same flip</div><div class="check-desc">Repeated completed signal keys are blocked. A Reversal suppresses Fresh on the same contract and flip. After a broker stop the same contract needs a new green flip.</div></div></div>
           <div class="check-item"><div class="check-icon">🛑</div><div><div class="check-title">Fresh stock stop re-entry</div><div class="check-desc">After a Fresh stock stop, only an independent Reversal bar fully qualifying after the exit can reuse that flip.</div></div></div>
-          <div class="check-item"><div class="check-icon">↔️</div><div><div class="check-title">Cross-strike rule (when enabled)</div><div class="check-desc">Requires a new option flip after a losing stop or stock stop for Fresh, Continuation and ORB on the same underlying and side. Reversal and Wick retain contract-specific checks.</div></div></div>
+          <div class="check-item"><div class="check-icon">↔️</div><div><div class="check-title">Cross-strike rule (when enabled)</div><div class="check-desc">Requires a new option flip after a losing stop or stock stop for Fresh, Continuation and Plain Option on the same underlying and side. Reversal and Wick retain contract-specific checks.</div></div></div>
         </div>
 
       </div>

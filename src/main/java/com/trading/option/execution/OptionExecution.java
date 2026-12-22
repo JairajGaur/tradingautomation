@@ -137,7 +137,7 @@ final class OptionExecution extends OptionEngine {
     }
 
     synchronized Ticket submit(String symbol, BigDecimal limit) throws IOException {
-        require(!rules.limits().setups.isEmpty());
+        require(rules.limits().contract(symbol).enabled());
         if(cfg.routing()==Routing.LIVE) require(!paused(api.api().accountId()));
         var id=account();
         arm(true);

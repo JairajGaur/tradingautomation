@@ -21,6 +21,38 @@ class OptionBarRecoveryTest {
     }
 
     @Test
+    void entryRetryOnlyReplacesGapsWithRealCompletedWindowsOnce() {
+        var last = Instant.parse("2026-12-21T17:14:00Z");
+        var manager = new OptionBarDataManager(market, props) {
+            @Override long currentBoundary(String tf) { return last.getEpochSecond()+60; }
+        };
+        var names = List.of("A","B","C");
+        java.util.function.Function<String,List<Candle>> history = name ->
+                java.util.stream.IntStream.rangeClosed(-65,1).mapToObj(i ->
+                        new Candle(name,last.plusSeconds(i*60L),BigDecimal.ONE,BigDecimal.ONE,
+                                BigDecimal.ONE,BigDecimal.ONE,100)).toList();
+        var a = history.apply("A");
+        var b = history.apply("B");
+        var c = history.apply("C");
+        var stale = a.stream().filter(x->!x.timestamp().equals(last)).toList();
+        var gap = b.stream().filter(x->!x.timestamp().equals(last.minusSeconds(120))).toList();
+        when(market.fetchOptionBarsBatch(names,1200,"M1"))
+                .thenReturn(java.util.Map.of("A",stale,"B",gap,"C",c));
+        when(market.fetchOptionBarsBatch(List.of("A","B"),16,"M1"))
+                .thenReturn(java.util.Map.of("A",a.subList(a.size()-16,a.size()),"B",gap));
+        manager.getBarsBatch(names,"M1",1200);
+        manager.recoverEntryMinutes(names,last.minusSeconds(60));
+        manager.recoverEntryMinutes(names,last);
+        manager.recoverEntryMinutes(names,last);
+        assertEquals(a, manager.getBars("A","M1",1200));
+        assertEquals(gap, manager.getBars("B","M1",1200));
+        assertEquals(c, manager.getBars("C","M1",1200));
+        verify(market).fetchOptionBarsBatch(names,1200,"M1");
+        verify(market).fetchOptionBarsBatch(List.of("A","B"),16,"M1");
+        verifyNoMoreInteractions(market);
+    }
+
+    @Test
     void recoveryBypassesCurrentCacheAndIsBoundedPerMinute() {
         var manager = new OptionBarDataManager(market, props);
         var old = history(3600);

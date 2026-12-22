@@ -6,7 +6,7 @@ Use this guide to explain automatic long CALL and PUT decisions in the shared op
 
 ## Current journal and available plays
 
-The checked policy uses **Fresh, Reversal, Continuation and Wick**. Automatic stop-distance limits, the opening range gate, Play 5 and underlying Supertrend entry and exit checks are off. Saved journal overrides can change these values. Check **Play symbols & guardrails** and the active mode before interpreting any run.
+The checked policy uses **Fresh, Reversal, Continuation and Wick**. Automatic stop-distance limits, the stock ORB gate and underlying Supertrend entry and exit checks are off. Saved journal overrides can change these values. Check **Play symbols & guardrails** and the active mode before interpreting any run.
 
 | Play | Setup key | Trigger | Direction | Stock M5 ADX |
 |---|---|---|---|---|
@@ -14,7 +14,7 @@ The checked policy uses **Fresh, Reversal, Continuation and Wick**. Automatic st
 | 2 · Reversal | `reversal` | Flip, crossover and recovery through EMA20, or optional stock ST rejection | CALL or PUT | Required |
 | 3 · Continuation | `continuation` | Older flip followed by EMA20 pullback and breakout | CALL or PUT | Required |
 | 4 · Whack-a-Mole | `wick` | M5 stock upper wick followed by M1 breakdown | PUT only | Exempt |
-| 5 · Opening range breakout | `orb` | Confirmed stock retest or continuation outside the opening range | CALL or PUT | Required |
+| Stock gate · Opening range breakout | `call-orb-gate` / `put-orb-gate` | Confirmed stock retest or continuation outside the opening range, in addition to an enabled option setup | CALL or PUT | Inherits setup rule |
 
 The ADX threshold defaults to 20. Setting it to zero disables the filter. ORB alerts and Option Vol ST alerts have independent rules. An alert or a chart indicator alone does not establish order eligibility.
 
@@ -56,7 +56,7 @@ The flip search can reach pre-market history. There is no unconditional reset of
 
 Age is elapsed time from the option ST flip to the signal bar. Separation is the absolute time between the flip and the latest upward option EMA9/20 crossover. The crossover may precede or follow the flip.
 
-The ordinary classifier checks **Wick → Reversal → Fresh → Continuation**. For non-Wick candidates, an enabled qualifying ORB supersedes the ordinary label. Otherwise an enabled stock ST rejection can assign Reversal. The engine checks the resulting label against enabled setups. Disabling a higher-priority label does not automatically select the next ordinary label.
+The ordinary classifier checks **Wick → Reversal → Fresh → Continuation**. An enabled stock ORB gate requires confirmation before option classification. An enabled stock ST rejection can assign Reversal. The engine checks the resulting label against enabled setups. Disabling a higher-priority label does not automatically select the next ordinary label.
 
 ### 1. Fresh Breakout
 
@@ -82,21 +82,23 @@ This PUT setup looks for a rejection on the **stock**. Resistance is the highest
 
 Within the next three M1 bars a close must break below the M5 low. No intervening high may exceed the rejection high. The evaluator requires continuous history for this window. This path can buy a PUT above stock EMA600 and bypasses normal breakout, M15 direction and ADX checks. The option gates, enabled range and ST filters, and portfolio checks still apply.
 
-### 5. Opening range breakout · optional
+### Stock play · Opening range breakout (optional)
 
-Play 5 checks its own opening range. Only **Restrict all plays to outside the range** extends this requirement to other plays, previews and manual entries. That switch also works with Play 5 disabled. Existing positions continue to be managed.
+Select **Require confirmed stock ORB** separately for CALL and PUT under Stock plays in the journal. Each enabled entry setup must also pass this stock gate. With ORB off, enabled option setups can qualify independently of the opening range. Option Only and Plain Option bypass stock gates.
 
-1. Build ORH and ORL from the underlying's 09:30–09:34 M1 candles by default. Missing or zero-volume session minutes invalidate the range check. Require a strict close above ORH for CALLs or below ORL for PUTs. Inside or on either boundary blocks Play 5 and any entries covered by the global switch.
+1. Build ORH and ORL from the underlying's 09:30–09:34 M1 candles by default. Missing or zero-volume session minutes invalidate the range check. Require a strict close above ORH for CALLs or below ORL for PUTs.
 2. Confirmation defaults to M1. The range is configurable from 1–60 minutes and confirmation from 1–30 minutes. Confirmation must divide the range. Option checks remain M1.
-3. The first outside close establishes a leg. A later directional candle may retest the boundary and close back outside. Alternatively, the very next directional candle can close beyond the first breakout candle's high or low. With 5/1 settings the earliest outside close is 09:36 and the earliest Play 5 confirmation is 09:37.
-4. A close inside re-arms the leg. A completed ORB trade consumes that leg across strikes. Other plays still need their own confirmation when outside the range.
+3. The first outside close establishes a leg. A later directional candle may retest the boundary and close back outside. Alternatively, the very next directional candle can close beyond the first breakout candle's high or low. With 5/1 settings the earliest outside close is 09:36 and earliest ORB confirmation is 09:37.
+4. The confirmed stock leg can support any later qualifying enabled option setup while the stock remains outside. Returning to the range resets the gate. The option setup's existing flip, entry and risk checks still apply. An ORB confirmation alone cannot produce a trade.
+
+Legacy Play 5 selections and the previous opening range restriction inherit the new ORB gate. Saving an explicit directional gate value takes precedence.
 
 ## Optional stock Supertrend controls
 
 Stock ST(7,3) uses completed source candles. Default frames are M1, M5, M15, M30 and M60. Include M1 and choose divisors of 60. Missing required history blocks level-dependent entries.
 
 - **Entry room.** M1 ST must support the intended direction. Each opposing level must be ahead of price with room of at least 1.5 times the distance from stock price to M1 ST. This ratio uses stock prices. Contract risk uses the separate option stop.
-- **Confirmation.** Freeze the pre-flip band. A close on its own timeframe must clear it. Continuation and ORB also need M1 ST beyond relevant broken bands. ORB additionally checks the range boundary. A price breakout can therefore wait while M1 ST lags.
+- **Confirmation.** Freeze the pre-flip band. A close on its own timeframe must clear it. Continuation and ORB-gated entries also need M1 ST beyond relevant broken bands. ORB-gated entries additionally check the range boundary. A price breakout can therefore wait while M1 ST lags.
 - **Rejection.** A non-flipping source candle tests the previous band and closes away in the favorable direction. Require a wick at least as large as the body or a qualifying repeat test of the same band within five prior bars and a break of the prior reaction extreme.
 - **Exits.** The independent ST exit switch can close a profitable position on a newly confirmed adverse rejection. If room or continuation confirmation fails, it can raise the protective floor to entry. Existing tighter protection remains. Missing stock levels leave ordinary bracket management in place.
 
@@ -120,7 +122,7 @@ Stock ST(7,3) uses completed source candles. Default frames are M1, M5, M15, M30
 ### Re-entry and reconciliation
 
 - Repeated completed signal keys are blocked. A Reversal alert suppresses Fresh on the same option contract and flip. A same-contract option stop requires a later flip. After a Fresh stock stop, only an independent Reversal bar after the exit can reuse that flip.
-- The enabled cross-strike rule requires a new option flip after a losing stop or stock stop for Fresh, Continuation and ORB on the same underlying and side. Reversal and Wick retain contract-specific checks.
+- The enabled cross-strike rule requires a new option flip after a losing stop or stock stop for Fresh, Continuation and Plain Option on the same underlying and side. Reversal and Wick retain contract-specific checks.
 - With ST entry checks enabled, a distinct confirmed break or rejection after a completed trade can re-arm Continuation or Reversal. Stop restrictions still apply.
 - For supervised liquidation, cancel the target first, then the stop, verify the holding and submit a single close. A previously filled exit takes precedence. Optional external-close reconciliation requires verified flat holdings and matching single-contract execution evidence. Ambiguous cases need review.
 

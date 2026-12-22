@@ -41,9 +41,10 @@ final class OptionLifecycle {
     void reconcile(long now, boolean flatten, boolean liquidationEnabled, boolean trail, Supplier<BigDecimal> nextStop) throws IOException {
         if (state==null || !book.state.positions.containsValue(state)) return;
         var ticket=state.active;
+        var side=book.state.limits().contract(ticket.plan().symbol());
         // Paper fills can occur at the start of the submission candle.
         long start=state.simulated.isEmpty()?state.submitted:state.submitted/60*60;
-        if (!book.state.research() && liquidationEnabled && !state.flatten && now-start>=book.state.limits().holdMinutes*60) {
+        if (!book.state.research() && liquidationEnabled && !state.flatten && now-start>=side.holdMinutes*60) {
             state.timeExit=true;
             flatten=true;
         }
@@ -61,7 +62,7 @@ final class OptionLifecycle {
         }
         if (entry.working()) {
             var expiry=com.trading.option.OptionContract.parse(ticket.plan().symbol()).expiry();
-            if (state.flatten || now-state.submitted>=book.state.limits().orderSeconds ||
+            if (state.flatten || !side.enabled() || now-state.submitted>=side.orderSeconds ||
                     book.state.cancelPending(expiry,java.time.Instant.ofEpochSecond(now)))
                 cancel(ticket.entry(),entry);
             return;
@@ -77,7 +78,7 @@ final class OptionLifecycle {
         if (state.closeId!=null) {
             Detail close=broker.readClose(ticket,state.closeId);
             if (close.working()) return;
-            settle(entry,close,now,state.timeExit?book.state.limits().holdMinutes+"-minute limit":book.state.drawdownHalt?"daily drawdown":state.stockExit?"stock stop":state.levelExit?"ST rejection":"flatten");
+            settle(entry,close,now,state.timeExit?side.holdMinutes+"-minute limit":book.state.drawdownHalt?"daily drawdown":state.stockExit?"stock stop":state.levelExit?"ST rejection":"flatten");
             return;
         }
         var exits=new OptionBroker.Snapshot(entry,broker.read(ticket,ticket.target()),broker.read(ticket,ticket.stop()));

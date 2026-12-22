@@ -144,10 +144,67 @@ class OptionJournalTest {
         byte[] before=Files.readAllBytes(path);
         var body=read();
         assertTrue(body.contains("SPY $727 CALL") && body.contains("$18.00") && body.contains("$982.00"));
+        assertTrue(body.contains("<section class='report-metrics'>"));
+        assertEquals(2,body.split("<div class='report-table'>",-1).length-1);
+        assertTrue(body.contains(".report-metrics{display:grid"));
+        assertTrue(body.contains("#settings .settings-sheet {"));
+        assertFalse(body.contains("section{display:grid"));
+        assertFalse(body.contains("article,div{"));
         assertFalse(body.contains(ticket.entry()) || body.contains(token));
         assertArrayEquals(before,Files.readAllBytes(path));
         verifyNoInteractions(engine);
     }
+    @Test void newStrategyFieldsHaveJournalControlsAndBothDirections() throws Exception {
+        String editor=read().split("const groups=")[1].split("const sides=")[0];
+        for(String key:DirectionRules.fields(JournalSettings.BASE)) {
+            if(!key.equals("range-gate")) assertTrue(editor.contains("['"+key+"'"),key);
+            for(String side:List.of("call-","put-")) assertTrue(JournalSettings.KEYS.contains(side+key));
+        }
+    }
+
+    @Test void independentOverridesSurviveReloadAndCannotOverrideAccountRisk() throws Exception {
+        var store=new JournalSettings(env,folder,engine,policy);
+        store.save(new JournalSettings.Update(store.view().revision(),Map.of(
+                "call-setups","fresh,orb","put-mode","plain","put-min-premium","0.05",
+                "put-protection-steps","10/1","put-max-hold-minutes","8",
+                "call-target-pct","70","put-stop-buffer-pct","10"),false));
+        var loaded=new JournalSettings(env,folder,engine,policy);
+        var l=engine.rules.limits();
+        assertEquals(List.of("fresh"),l.call.setups);
+        assertTrue(l.call.rangeGate);
+        assertTrue(l.put.plain && l.put.enabled());
+        assertFalse(l.put.stockEma || l.put.stockTrend || l.put.rangeGate || l.put.freshStockStop);
+        assertEquals(0,l.put.minStockAdx);
+        assertEquals(8,l.put.holdMinutes);
+        assertEquals(new BigDecimal("0.70"),l.call.target);
+        assertEquals(new BigDecimal("0.90"),OptionPlan.protectiveStop(BigDecimal.ONE,l.put));
+        assertEquals(new BigDecimal("1.01"),OptionEngine.protectedPrice(BigDecimal.ONE,new BigDecimal("1.11"),BigDecimal.ZERO,l.put));
+        for(String key:List.of("put-daily-max-drawdown","call-routing","put-mode","call-ema-fast"))
+            assertThrows(ResponseStatusException.class,()->loaded.save(new JournalSettings.Update(
+                    loaded.view().revision(),Map.of(key,"100"),false)));
+        loaded.save(new JournalSettings.Update(loaded.view().revision(),Map.of("call-mode","off","put-mode","off"),false));
+        assertTrue(engine.rules.limits().paused());
+        loaded.save(new JournalSettings.Update(loaded.view().revision(),Map.of(),true));
+        assertFalse(engine.rules.limits().paused());
+        assertFalse(engine.rules.limits().put.plain);
+    }
+
+    @Test void directionalOrbOffSurvivesReloadOfLegacySettings() throws Exception {
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("strategy-overrides.json"),
+                json.writeValueAsString(Map.of("setups","orb,fresh,reversal","range-gate","true")));
+        var store=new JournalSettings(env,folder,engine,policy);
+        assertTrue(engine.rules.limits().call.rangeGate && engine.rules.limits().put.rangeGate);
+        store.save(new JournalSettings.Update(store.view().revision(),
+                Map.of("call-orb-gate","false"),false));
+        var loaded=new JournalSettings(env,folder,engine,policy);
+        assertEquals("false",loaded.view().values().get("call-orb-gate"));
+        assertFalse(engine.rules.limits().call.rangeGate);
+        assertTrue(engine.rules.limits().put.rangeGate);
+        assertEquals(List.of("fresh","reversal"),engine.rules.limits().call.setups);
+        assertEquals(List.of("fresh","reversal"),engine.rules.limits().put.setups);
+    }
+
     @Test void liveSaveReloadAndRestore() throws Exception {
         var html=read();
         int start=html.indexOf("const state=")+"const state=".length();
@@ -169,10 +226,16 @@ class OptionJournalTest {
         store.save(new JournalSettings.Update(store.view().revision(),Map.of("setups","orb",
                 "st-frames","1,5,15","min-reward-risk","1.75","external-closures","true",
                 "initial-balance","500","daily-max-drawdown","30"),false));
-        assertFalse(engine.rules.limits().rangeGate);
-        assertEquals("false",policy.policy().get("rangeGate"));
-        store.save(new JournalSettings.Update(store.view().revision(),Map.of("range-gate","true"),false));
         assertTrue(engine.rules.limits().rangeGate);
+        assertEquals("true",policy.policy().get("callOrbGate"));
+        assertTrue(engine.rules.limits().paused()); // ORB alone is not an option entry setup.
+        store.save(new JournalSettings.Update(store.view().revision(),
+                Map.of("call-setups","fresh,orb","call-orb-gate","false","put-setups","reversal","put-orb-gate","true"),false));
+        assertFalse(engine.rules.limits().call.rangeGate);
+        assertTrue(engine.rules.limits().put.rangeGate);
+        assertEquals(List.of("fresh"),engine.rules.limits().call.setups);
+        assertEquals("false",policy.policy().get("callOrbGate"));
+        assertEquals("true",policy.policy().get("putOrbGate"));
         assertEquals("1.75",policy.policy().get("minRewardRisk"));
         assertEquals("true",policy.policy().get("externalClosures"));
         assertEquals("30",engine.rules.maxDrawdown().toString());

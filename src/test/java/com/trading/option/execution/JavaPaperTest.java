@@ -35,7 +35,7 @@ class JavaPaperTest {
         var series=List.of(new com.trading.model.Candle(a,clock.instant(),price,price,price,price,12));
         when(stocks.fetchOptionBarsBatch(List.of(a,b),1200,"M1")).thenReturn(Map.of(a,series));
         when(stocks.fetchOptionBars(b,1200,"M1")).thenReturn(List.of());
-        adapter.prefetch(List.of(a,b));
+        adapter.prefetch(List.of(a,b),clock.instant());
         assertEquals(series,adapter.bars(a));
         assertTrue(adapter.bars(b).isEmpty());
         verify(stocks).fetchOptionBarsBatch(List.of(a,b),1200,"M1");

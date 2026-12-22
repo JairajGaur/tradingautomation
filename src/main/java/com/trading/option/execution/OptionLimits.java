@@ -24,17 +24,66 @@ final class OptionLimits {
     record Step(int gain,int lock) {}
     final List<Step> steps;
 
-    OptionLimits(Function<String,String> lookup) {
+    final OptionLimits call,put;
+    final String mode,entryPrice;
+    final boolean stockEma,stockBreak,stockTrend,plain,stockFilters;
+    final int entryPeriod,stopPeriod,fast,slow,greenBars;
+    final BigDecimal entryFactor,stopFactor;
+    OptionLimits side(int direction) { return direction>0?call:put; }
+    OptionLimits contract(String symbol) {
+        return com.trading.option.OptionContract.parse(symbol).type()==com.trading.option.OptionContract.Type.CALL?call:put;
+    }
+    boolean enabled() { return !mode.equals("off") && (plain || !setups.isEmpty()); }
+    boolean paused() { return !call.enabled() && !put.enabled(); }
+    boolean useEmaPrice(boolean fallback) { return entryPrice.equals("default")?fallback:entryPrice.equals("ema"); }
+
+    OptionLimits(Function<String,String> lookup) { this(lookup,""); }
+    private OptionLimits(Function<String,String> lookup,String side) {
+        boolean shared=side.isEmpty();
+        call=shared?new OptionLimits(DirectionRules.resolve(lookup,"call"),"call"):this;
+        put=shared?new OptionLimits(DirectionRules.resolve(lookup,"put"),"put"):this;
         var config=new Settings(lookup);
         symbols=config.list("symbols","SPY,QQQ,IWM,SPCX,TSLA,NVDA",false);
         nextDay=config.list("next-day-eligible","SPCX,TSLA,NVDA",true).stream().filter(symbols::contains).toList();
-        setups=config.list("setups","fresh,reversal,continuation,wick",true);
-        rangeGate=config.flag("range-gate","false");
+        mode=shared?"stock":config.get("mode","stock");
+        if(!Set.of("stock","option","custom","plain","off").contains(mode)) throw new IllegalArgumentException("mode");
+        entryPrice=shared?"default":config.get("entry-price","default");
+        if(!Set.of("default","ema","close").contains(entryPrice)) throw new IllegalArgumentException("entry-price");
+        plain=mode.equals("plain");
+        stockFilters=!plain && !mode.equals("option");
+        boolean custom=mode.equals("custom");
+        stockEma=(config.flag("stock-ema","true") || !custom) && stockFilters;
+        stockBreak=(config.flag("stock-break","true") || !custom) && stockEma;
+        stockTrend=(config.flag("stock-trend","true") || !custom) && stockFilters;
+        entryPeriod=config.number("entry-st-period",7,1,50);
+        stopPeriod=config.number("stop-st-period",7,1,50);
+        entryFactor=config.decimal("entry-st-factor","3");
+        stopFactor=config.decimal("stop-st-factor","2");
+        greenBars=config.number("green-bars",2,2,15);
+        fast=config.number("ema-fast",9,1,59);
+        slow=config.number("ema-slow",20,2,60);
+        if(fast>=slow || entryFactor.signum()<=0 || stopFactor.signum()<=0)
+            throw new IllegalArgumentException("Option indicators");
+        var configuredSetups=config.list("setups","fresh,reversal,continuation,wick",true);
+        setups=configuredSetups.stream()
+                .filter(k->!k.equals("orb"))
+                .filter(k->!k.equals("wick") || stockFilters && !side.equals("call"))
+                .filter(k->!plain).toList();
+        // Legacy journals selected ORB as a setup or used the outside-range switch.
+        // An explicit directional ORB setting takes precedence over both.
+        boolean legacyGate=config.flag("range-gate","false") || configuredSetups.contains("orb");
+        boolean orbGate=switch(config.get("orb-gate","legacy").toLowerCase(Locale.ROOT)) {
+            case "legacy" -> legacyGate;
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException("orb-gate");
+        };
+        rangeGate=stockFilters && orbGate;
         rangeMinutes=config.number("range-minutes",5,1,60);
         confirmationMinutes=config.number("confirmation-minutes",1,1,30);
         if(rangeMinutes%confirmationMinutes!=0) throw new IllegalArgumentException("Confirmation must divide opening range");
-        levels=config.flag("st-levels","false");
-        levelExits=config.flag("st-exits","false");
+        levels=config.flag("st-levels","false") && stockFilters;
+        levelExits=config.flag("st-exits","false") && stockFilters;
         reconcileExternal=config.flag("external-closures","false");
         rewardRisk=config.decimal("min-reward-risk","1.5");
         frames=Arrays.stream(config.get("st-frames","1,5,15,30,60").split(",",-1))
@@ -43,10 +92,11 @@ final class OptionLimits {
             throw new IllegalArgumentException("Invalid ST timeframes or risk ratio");
         start=LocalTime.parse(config.get("entry-start","09:30"));
         paperGuardrails=config.flag("paper-guardrails","false");
-        minStockAdx=config.number("min-stock-adx",20,0,100);
+        int adx=config.number("min-stock-adx",20,0,100);
+        minStockAdx=stockFilters?adx:0;
         requireNewFlipAfterLoss=config.flag("require-new-flip-after-loss","true");
         autoDistance=config.flag("auto-distance","false");
-        freshStockStop=config.flag("fresh-stock-stop","true");
+        freshStockStop=config.flag("fresh-stock-stop","true") && stockFilters;
         dailyTrades=config.number("daily-trade-limit",0,0,Integer.MAX_VALUE);
         lossStreak=config.number("max-consecutive-losses",0,0,Integer.MAX_VALUE);
         dailyLoss=config.decimal("daily-loss-limit","0");

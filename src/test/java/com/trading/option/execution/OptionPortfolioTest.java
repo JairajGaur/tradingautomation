@@ -313,7 +313,7 @@ class OptionPortfolioTest {
         }
     }
 
-    @Test void playFiveDoesNotVetoAnInsideRangeCallUnlessGlobalGateIsExplicit() throws Exception {
+    @Test void stockOrbGateBlocksInsideRangeCallOnlyWhenEnabled() throws Exception {
         var fixture=engine(0);
         for(boolean gate:List.of(false,true)) {
             var dir=Files.createTempDirectory(directory,"range");
@@ -331,7 +331,7 @@ class OptionPortfolioTest {
                 }
             };
             worker.rules=OptionEngine.Rules.from(Map.of("symbols","SPY","setups","fresh,reversal,continuation,orb",
-                    "range-gate",Boolean.toString(gate))::get);
+                    "call-orb-gate",Boolean.toString(gate))::get);
             assertEquals(0,StockContext.opening(worker.data("SPY"),worker.rules.limits()).side());
             String call="SPY261218C00100000";
             if(gate) assertThrows(IllegalArgumentException.class,()->worker.preview(call,new BigDecimal("0.41")));
@@ -345,8 +345,51 @@ class OptionPortfolioTest {
         }
     }
 
-    @Test void guardedFiveHundredDollarOrbRetestFillsAndSettlesExactlyOnce() throws Exception {
-        var settings=Map.of("symbols","SPY","setups","orb","paper-guardrails","true","initial-balance","500",
+    @Test void confirmedOrbStillNeedsAnEnabledOptionSetupOnEitherSide() throws Exception {
+        var fixture=engine(0);
+        for(int direction:List.of(1,-1)) {
+            String side=direction>0?"call":"put";
+            String other=direction>0?"put":"call";
+            String symbol="SPY261218"+(direction>0?"C00100000":"P00098000");
+            for(String selected:List.of("reversal","continuation","")) {
+                var dir=Files.createTempDirectory(directory,"orb-parent");
+                var worker=new TestPaperEngine(fixture.clock,dir) {
+                    @Override boolean listed(String root,LocalDate date) { return true; }
+                    @Override List<String> chain(String root,LocalDate date) { return List.of(symbol); }
+                    @Override List<Candle> quarterHours(String root) { return quarters(root,clock,direction); }
+                    @Override List<Candle> data(String name) {
+                        if(!name.equals("SPY")) {
+                            return fixture.data("SPY261218C00100000").stream().map(b->new Candle(name,b.timestamp(),
+                                    b.open(),b.high(),b.low(),b.close(),b.volume())).toList();
+                        }
+                        var stock=new ArrayList<>(fixture.data(name));
+                        var b=stock.get(stock.size()-1);
+                        stock.set(stock.size()-1,new Candle(name,b.timestamp(),new BigDecimal("99.99"),
+                                b.high(),BigDecimal.valueOf(99),b.close(),200));
+                        if(direction>0) return stock;
+                        var pivot=BigDecimal.valueOf(200);
+                        return stock.stream().map(c->new Candle(name,c.timestamp(),pivot.subtract(c.open()),
+                                pivot.subtract(c.low()),pivot.subtract(c.high()),pivot.subtract(c.close()),c.volume())).toList();
+                    }
+                };
+                worker.rules=OptionEngine.Rules.from(Map.of("symbols","SPY",side+"-setups",selected,
+                        side+"-orb-gate","true",other+"-mode","off")::get);
+                assertNotNull(StockContext.opening(worker.data("SPY"),worker.rules.limits().side(direction)).keyFor(direction));
+                try(var book=new OptionLedger(dir,day,json)) {
+                    book.state.mode="PAPER";
+                    worker.cycle(book,new PaperOptionBroker(book.state,worker.rules),true,true,true);
+                    assertEquals(selected.equals("reversal"),book.state.positions.containsKey("SPY"),side+" "+selected);
+                    if(selected.equals("reversal")) {
+                        assertTrue(book.state.positions.get("SPY").signal.contains("-reversal-"));
+                        assertTrue(book.state.messages.stream().anyMatch(m->m.contains("Stock ORB confirmed")));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test void guardedFiveHundredDollarOrbAndReversalFillAndSettleExactlyOnce() throws Exception {
+        var settings=Map.of("symbols","SPY","setups","reversal,orb","paper-guardrails","true","initial-balance","500",
                 "max-positions","1","daily-max-drawdown","30","auto-distance","true");
         var rules=OptionEngine.Rules.from(settings::get);
         for(int minute=0;minute<=2;minute++) try(var book=new OptionLedger(directory,day,json,rules.limits().initial)) {
@@ -374,7 +417,7 @@ class OptionPortfolioTest {
             if(minute<2) {
                 var p=s.positions.get("SPY");
                 assertNotNull(p,s.messages.toString());
-                assertTrue(p.signal.contains("-orb-") && p.signal.endsWith("-retest"));
+                assertTrue(p.signal.contains("-reversal-"));
                 assertTrue(p.stop.signum()>0 && p.stop.compareTo(p.active.plan().limit())<0);
                 if(minute==1) assertNotNull(p.fill);
             } else {
@@ -408,6 +451,24 @@ class OptionPortfolioTest {
                 new BigDecimal("1.40"),new BigDecimal("1.25")));
         assertEquals(new BigDecimal("1.11"),OptionEngine.protectedPrice(new BigDecimal("0.92"),
                 new BigDecimal("1.34"),new BigDecimal("0.84")));
+    }
+
+    @Test void optionOnlyRequiresNamedSetupWhilePlainStillRequiresRealBars() {
+        String symbol="SPY261218P00100000";
+        var bars=new ArrayList<Candle>();
+        for(int i=-75;i<0;i++) bars.add(bar(symbol,i,i< -3?40:i==-3?45:i==-2?50:60));
+        var l=new OptionLimits(Map.of("call-setups","fresh,orb","put-setups","continuation,orb",
+                "put-mode","option","range-gate","true")::get);
+        assertTrue(l.call.rangeGate);
+        assertFalse(l.put.rangeGate);
+        assertEquals(List.of("continuation"),l.put.setups);
+        assertNull(OptionSignals.evaluate(symbol,bars,null,false,l.put));
+        var plain=new OptionLimits(Map.of("put-mode","plain","setups","")::get);
+        assertFalse(plain.paused());
+        assertFalse(plain.call.enabled());
+        assertTrue(OptionSignals.evaluate(symbol,bars,null,false,plain.put).key().contains("-plain-"));
+        bars.remove(70);
+        assertNull(OptionSignals.evaluate(symbol,bars,null,false,plain.put));
     }
 
     @Test void freshBreakoutForEachSideAndUnderlying() {
@@ -642,6 +703,32 @@ class OptionPortfolioTest {
         assertThrows(IllegalArgumentException.class,()->OptionSignals.stockTrend("SPY",history,open.plusSeconds(29*60)));
         assertThrows(IllegalArgumentException.class,()->OptionSignals.stockTrend("SPY",history.subList(12,31),open.plusSeconds(14*60)));
         assertThrows(IllegalArgumentException.class,()->OptionSignals.stockTrend("QQQ",history,open.minusSeconds(60)));
+    }
+
+    @Test void rollingEmaSeedMatchesRestartWithIdenticalCompletedBars() {
+        for(int side:new int[]{1,-1}) {
+            var bars=new ArrayList<Candle>();
+            bars.add(bar("TSLA",-1201,10000+side*9000));
+            for(int i=-1200;i<0;i++) bars.add(bar("TSLA",i,10000+side*((i+1200)/10)));
+            var seen=new HashMap<Instant,Integer>();
+            assertEquals(-side,OptionSignals.eligibleSide(bars.subList(0,1200),seen));
+            var rolled=bars.subList(1,1201);
+            assertEquals(side,OptionSignals.eligibleSide(rolled,new HashMap<>()));
+            assertEquals(side,OptionSignals.eligibleSide(rolled,seen));
+        }
+    }
+
+    @Test void correctedHistoryMatchesFreshEmaWindowForBothSides() {
+        for(int side:new int[]{1,-1}) {
+            var bars=new ArrayList<Candle>();
+            for(int i=-1200;i<0;i++) bars.add(bar("SPY",i,10000+side*(i+1200)));
+            var seen=new HashMap<Instant,Integer>();
+            var stale=new ArrayList<>(bars);
+            stale.set(1199,bar("SPY",-1,10000-side*100));
+            assertEquals(0,OptionSignals.eligibleSide(stale,seen));
+            assertEquals(side,OptionSignals.eligibleSide(bars,new HashMap<>()));
+            assertEquals(side,OptionSignals.eligibleSide(bars,seen));
+        }
     }
 
     @Test void establishedDirectionsNeedNoNewCrossButRecrossesMustConfirm() {
