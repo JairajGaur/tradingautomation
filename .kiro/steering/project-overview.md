@@ -375,6 +375,16 @@ independent. Execution confirmations and order controls use separate paths.
 
 ## Development and operations
 
+### Options paper replay (journal settings)
+`JournalReplayTest` (`src/archiveTest/.../option/execution`) replays one session through `PaperMain`/`OptionEngine`
+with the active journal's saved values (`ReplaySettings` profile `journal`; paper-only add-ons off; optional
+`REPLAY_SET` overrides validated against `JournalSettings.KEYS`). It records every setup that reaches
+`includeSetup`, its outcome (taken, alerted but not entered, rejected after setup) and the reason, plus trades,
+per-minute scan reasons, data coverage and strike-ladder edge minutes. Run it with `scripts/app/replay.sh`, which
+builds the committed HEAD in a separate worktree, because Spring DevTools restarts the running `bootRun` app on
+any compile in this workspace. Data comes from the nightly archive; same-day or missing strikes come from app-API
+pulls (`--data`, `--files-only`). Guide: `TradingVault/Reports/OPTIONS-PAPER-REPLAY-GUIDE.md`.
+
 - Follow `AGENTS.md`. Compile with `./gradlew compileJava` and run focused tests such as
   `./gradlew test --tests '*SetupEvaluatorTest'`. Other useful tests include
   `OptionWiringTest`, `OptionLifecycleTest`, `JavaPaperTest`, `OptionJournalTest`,

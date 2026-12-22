@@ -22,13 +22,22 @@ State briefly which files were read. If `/Users/jairaj/TradingVault` is inaccess
 - With Webull, disabling broker options execution selects the Java paper simulator. Enabling it selects the broker path. Distinguish `PREVIEW`, `SANDBOX` and `LIVE`. If the intended route and effective settings disagree, stop broker operations and continue offline checks.
 - Only enable live execution or submit, replace, cancel or close live orders when explicitly authorized for that action. Preserve pause markers, risk controls and journal state. Reconcile uncertain orders against broker and ledger state before retrying.
 
-## 4. Vault & Report Storage Policy
+## 4. Options replay and the running app
+
+- **Never compile in this workspace while the app runs.** The app is started with `bootRun` and Spring DevTools, so any `./gradlew compileJava`, `test` or `archiveTest` here hot-restarts the live context. Build and test in a separate git worktree (`git worktree add --detach /tmp/<name> HEAD`) and merge the result; merging source files alone does not restart it.
+- **Replay a session with the current journal settings** using the committed harness, not ad-hoc test files:
+  `scripts/app/replay.sh <YYYY-MM-DD> [--set 'key=value;...'] [--data DIR] [--files-only] [--out FILE]`.
+  It runs `JournalReplayTest` (archiveTest) on the committed `HEAD` in its own worktree, writes only a temporary paper ledger and prints `trades`, `gross`, `drawdown`, `setups` and `coverageEdgeMinutes`.
+- **Data:** the nightly archive by default. For the current day (archived after 20:20 ET), or for strikes the archive lacks, pull bars with `Reports/scripts/options_replay_pull_api.py` and pass `--data` (with `--files-only` for the same day). A non-empty `coverageEdgeMinutes` means scanned strikes had no data, so the result is incomplete.
+- **Reports:** render with `Reports/scripts/options_paper_replay_report.py <json> --out <md>` into the vault. Details in `Reports/OPTIONS-PAPER-REPLAY-GUIDE.md`.
+
+## 5. Vault & Report Storage Policy
 - **Keep repo clean:** All report artifacts, captured data, HTML previews, archives, guides, and report-only Python/CSS scripts belong strictly in `/Users/jairaj/TradingVault/Reports/`. Never commit or force-add ignored report paths.
 - **Report paths:** Preserve the ignored `reports` symlink when present. If missing, use the vault's `Reports/` directory directly. Avoid creating a local `reports/` directory. Run vault scripts from the repo root when they rely on relative input paths.
 - **Application code stays in repo:** APIs, indicators, tests, and runtime alert/LLM integrations stay in this repository.
 - **Security:** Never write credentials, tokens, `.env` values, or raw broker responses into vault notes.
 
-## 5. Post-Change Knowledge Sync
+## 6. Post-Change Knowledge Sync
 
 - When architecture, execution behavior, configuration defaults or development workflows change significantly, update the affected sections of [project-overview.md](.kiro/steering/project-overview.md) in the same change. Verify them against code and configuration. Keep [STEERING.md](STEERING.md) as a pointer.
 
