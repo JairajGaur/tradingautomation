@@ -47,7 +47,9 @@ final class SetupEvaluator {
         // Reversal takes precedence when both timing windows match.
         if (age > 0 && age <= 900 && reversalTiming
                 && bars.get(n - 2).close().compareTo(ema20[n - 2]) <= 0) return new Match("reversal",n-2);
-        if (age > 0 && age <= 180 && freshTiming) return new Match("fresh",-1);
+        // One Fresh window bounds both the flip age and the EMA crossover separation (default 3 minutes).
+        long freshAge = timing.freshMinutes() * 60L;
+        if (age > 0 && age <= freshAge && freshTiming) return new Match("fresh",-1);
 
         if (age >= 300 && current.close().compareTo(bars.get(n - 1).high()) > 0) {
             // Only offsets 2 through 5, at or after both the flip and the crossover.
@@ -64,7 +66,7 @@ final class SetupEvaluator {
                 }
             }
         }
-        if(age>180 && age<=900 && timing.stockReversalBreakout()
+        if(age>freshAge && age<=900 && timing.stockReversalBreakout()
                 && current.close().compareTo(bars.get(n-1).high())>0) return new Match("reversal",-1);
         return new Match("none",-1);
     }

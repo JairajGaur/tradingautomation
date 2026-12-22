@@ -248,9 +248,9 @@ abstract class OptionEngine {
         return OptionSignals.stockTrend(root,cache.computeIfAbsent(root+":M15",k->quarterHours(root)),last);
     }
 
-    private static Candle flipReference(List<Candle> stock,String symbol,String key,Instant last) {
+    private static Candle flipReference(List<Candle> stock,String symbol,String key,Instant last,int freshMinutes) {
         var flip=Instant.parse(key.substring((symbol+"-fresh-").length()));
-        require(flip.isBefore(last) && !flip.isBefore(last.minusSeconds(180)));
+        require(flip.isBefore(last) && !flip.isBefore(last.minusSeconds(freshMinutes*60L)));
         return stock.stream().filter(b->b.timestamp().equals(flip)).findFirst()
                 .orElseThrow(()->new IllegalArgumentException("Missing stock minute at option flip"));
     }
@@ -281,7 +281,7 @@ abstract class OptionEngine {
             throw new IllegalArgumentException("Underlying ST confirmation or room insufficient");
         var closes=stock.stream().map(Candle::close).toList();
         if(limits.stockFilters && key.startsWith(symbol+"-fresh-")) {
-            var ref=flipReference(stock,symbol,key,last);
+            var ref=flipReference(stock,symbol,key,last,limits.freshCrossSeparationMinutes);
             require(ref.ticker().equals(c.underlying()) && ref.volume()>0
                     && ref.low().signum()>0 && ref.high().compareTo(ref.low())>=0);
         }
@@ -333,7 +333,7 @@ abstract class OptionEngine {
         require(!expired(expiry));
         String root=OptionLedger.root(ticket);
         var reference=rules.limits().contract(symbol).freshStockStop && signal.startsWith(symbol+"-fresh-")
-                ? flipReference(bars(root),symbol,signal,last) : null;
+                ? flipReference(bars(root),symbol,signal,last,rules.limits().contract(symbol).freshCrossSeparationMinutes) : null;
         var position=book.state.reserve(ticket,signal,clock.instant().getEpochSecond());
         if(reference!=null) setStockStop(position,reference);
         book.save();

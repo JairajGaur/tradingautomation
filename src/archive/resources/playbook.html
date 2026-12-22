@@ -124,7 +124,7 @@ footer{margin-top:36px;border-top:1px solid var(--line);border-bottom:0;padding:
 const $=id=>document.getElementById(id);
 const plays=[
  {name:'Fresh Breakout',short:'Fresh',key:'fresh',desc:'A recent option Supertrend flip and EMA crossover line up with a close above the flip high.',
- steps:['Find the UP flip on the option’s M1 chart.','Keep the EMA9/20 crossover within 3 minutes of the flip, in either order.','Within 1–3 minutes of the flip, confirm two UP bars, a rising ST line and a close above the flip high.'],
+ steps:['Find the UP flip on the option’s M1 chart.','Keep the EMA9/20 crossover within the Fresh window of the flip, in either order (journal fresh-cross-separation-minutes, default 3).','Within the same window after the flip, confirm two UP bars, a rising ST line and a close above the flip high.'],
  note:'A separate stock stop can use the flip minute’s stock low for CALLs or high for PUTs.',
  closes:[41,40,37,39,41,40,43,47,52,62,59,72],
  fast:[46,44,42,41,41,41,42,44,48,52,55,60],slow:[49,48,46,45,44,44,44,45,46,48,49,51],

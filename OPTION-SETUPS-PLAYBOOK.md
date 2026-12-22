@@ -60,7 +60,7 @@ The ordinary classifier checks **Wick → Reversal → Fresh → Continuation**.
 
 ### 1. Fresh Breakout
 
-- Flip age is greater than zero and at most 3 minutes. Separation is at most 3 minutes.
+- Flip age is greater than zero and at most the Fresh window. Separation is at most the same window. The window is `fresh-cross-separation-minutes` (default 3), so consolidation after the flip can take longer before the breakout.
 - Reversal wins when its conditions also hold. A flip candle cannot be its own breakout.
 - With `fresh-stock-stop` enabled, freeze the underlying M1 candle at the option flip timestamp. A subsequent completed positive-volume stock close strictly below its low exits a CALL. A close strictly above its high exits a PUT. The triggering bar must end after submission. A touch alone does not count.
 

@@ -85,14 +85,25 @@ class SetupEvaluatorTest {
         ema[LAST-2]=ONE;
         bars.set(LAST,new Candle("OPT",bars.get(LAST).timestamp(),TWO,TEN,TWO,TEN,1));
         var stockTimingOnly=new SetupEvaluator.Timing(5,5,true,true,false);
-        assertEquals("none",SetupEvaluator.match(false,bars,ema,LAST-5,LAST-20,false,stockTimingOnly).setup());
+        // The Fresh window bounds age too: 5 minutes is still Fresh with a 5-minute window, 6 is not.
+        assertEquals("fresh",SetupEvaluator.match(false,bars,ema,LAST-5,LAST-20,false,stockTimingOnly).setup());
+        assertEquals("none",SetupEvaluator.match(false,bars,ema,LAST-6,LAST-20,false,stockTimingOnly).setup());
         var stockBreakout=new SetupEvaluator.Timing(5,5,true,true,true);
-        var match=SetupEvaluator.match(false,bars,ema,LAST-5,LAST-20,false,stockBreakout);
+        var match=SetupEvaluator.match(false,bars,ema,LAST-6,LAST-20,false,stockBreakout);
         assertEquals("reversal",match.setup());
         assertEquals(-1,match.reversalPullbackIndex());
         assertEquals("none",SetupEvaluator.match(false,bars,ema,LAST-16,LAST-20,false,stockBreakout).setup());
     }
 
+    @Test void freshAgeFollowsTheFreshWindowAndDefaultsToThreeMinutes() {
+        var three=new SetupEvaluator.Timing(3,5,false,false,false);
+        var five=new SetupEvaluator.Timing(5,5,false,false,false);
+        assertEquals("fresh",SetupEvaluator.match(false,bars,ema,LAST-3,LAST-3,false,three).setup());
+        assertEquals("none",SetupEvaluator.match(false,bars,ema,LAST-4,LAST-4,false,three).setup());
+        assertEquals("fresh",SetupEvaluator.match(false,bars,ema,LAST-4,LAST-4,false,five).setup());
+        assertEquals("fresh",SetupEvaluator.match(false,bars,ema,LAST-5,LAST-5,false,five).setup());
+        assertEquals("none",SetupEvaluator.match(false,bars,ema,LAST-6,LAST-6,false,five).setup());
+    }
     @Test void rejectionIncludesExactWickRatioAndRequiresBreakBelowLow() {
         // Open 8, close 7, high 10 and low 6 give exactly 2x body and half the range.
         assertTrue(rejection(5, 10));
