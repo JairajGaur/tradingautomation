@@ -120,6 +120,20 @@ final class ReplaySettings {
                     values.put(prefix+"protection-steps","20/0,30/10,40/20");
                 }
             }
+            case "journal" -> {
+                // The active journal's saved values, unchanged. Live broker mode never takes paper-only add-ons.
+                for(String prefix:List.of("","call-","put-")) values.put(prefix+"paper-fresh-addons","false");
+                // Optional what-if overrides: REPLAY_SET="key=value;key=value" using journal keys.
+                var overrides=System.getenv("REPLAY_SET");
+                if(overrides!=null && !overrides.isBlank()) for(String item:overrides.split(";")) {
+                    if(item.isBlank()) continue;
+                    int at=item.indexOf('=');
+                    String key=at<0?"":item.substring(0,at).trim();
+                    if(at<1 || !JournalSettings.KEYS.contains(key))
+                        throw new IllegalArgumentException("Unknown journal key in REPLAY_SET: "+item.trim());
+                    values.put(key,item.substring(at+1).trim());
+                }
+            }
             default -> throw new IllegalArgumentException("Unknown comparison profile");
         }
         var replaySymbols=env.getProperty("ARCHIVE_PAPER_SYMBOLS");

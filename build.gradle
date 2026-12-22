@@ -75,7 +75,7 @@ configurations.archiveTestRuntimeOnly.extendsFrom configurations.testRuntimeOnly
 
 tasks.register('archiveTest', Test) {
     // An explicit replay reads mutable journal settings and local market history every run.
-    if (providers.environmentVariable('ARCHIVE_PAPER_DAY').isPresent()) {
+    if (providers.environmentVariable('ARCHIVE_PAPER_DAY').isPresent() || providers.environmentVariable('REPLAY_DAY').isPresent()) {
         outputs.upToDateWhen { false }
         outputs.doNotCacheIf('Local paper journal snapshot') { true }
     }
