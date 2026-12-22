@@ -53,5 +53,5 @@ if ! (cd "$WT" && REPLAY_DAY="$DAY" REPLAY_OUT="$OUT" REPLAY_SET="$SET" REPLAY_D
   grep -vE "Variant Selection" "$LOG" | grep -E "Exception|FAILED|Caused by|at com\.trading" | head -n 15
   exit 1
 fi
-grep -E "^\s+REPLAY " "$LOG" | sed 's/^\s*//' || true
+grep -E '^[[:space:]]+REPLAY ' "$LOG" | sed -E 's/^[[:space:]]+//' || true
 echo "JSON: $OUT"
