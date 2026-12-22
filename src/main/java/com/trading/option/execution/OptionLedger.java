@@ -19,6 +19,8 @@ final class OptionLedger implements AutoCloseable {
     static final class Position {
         public Ticket active;
         public long submitted,opened,stopMinute;
+        /** Latched once the entry Supertrend turns DOWN on a completed bar after the fill. */
+        public boolean trendBroken;
         public String signal,closeId,targetId;
         public BigDecimal pendingStop,stop,fill,mark;
         public Set<String> cancellations=new HashSet<>();
@@ -171,15 +173,43 @@ final class OptionLedger implements AutoCloseable {
         }
 
         boolean canAdd(String symbol,String key) {
-            if(!"PAPER".equals(mode) || !limits().contract(symbol).paperFreshAddons) return false;
             var contract=OptionContract.parse(symbol);
-            var base=positions.get(contract.underlying());
-            var setup=addonSetup(key,symbol);
-            if(base==null || setup==null || base.fill==null || base.targetId==null || base.review || base.flatten
-                    || base.closeId!=null || base.stockExit || base.levelExit || base.addedSetups.contains(setup)) return false;
+            String root=contract.underlying();
+            var base=positions.get(root);
+            // The first position must be a filled Fresh breakout whose stop has not been hit and that is not closing.
+            if(base==null || base.fill==null || base.targetId==null || base.review || base.flatten
+                    || base.closeId!=null || base.stockExit || base.levelExit) return false;
             var original=OptionContract.parse(base.active.plan().symbol());
-            return base.signal.startsWith(original.occSymbol()+"-fresh-") && original.type()==contract.type()
+            if(!base.signal.startsWith(original.occSymbol()+"-fresh-")) return false;
+            int limit=limits().symbolLimit(root);
+            if(limit>1) {
+                // Per-symbol stacking (live and paper): Fresh, Reversal or Continuation on a different contract, either side.
+                if(stackSetup(key,symbol)==null || openSymbols().contains(symbol)) return false;
+                var same=positions.values().stream().filter(p->root(p.active).equals(root)).toList();
+                if(same.size()>=limit) return false;
+                // The most recent position must still be in its Supertrend break and in profit at the latest mark.
+                var latest=same.stream().max(java.util.Comparator.comparingLong(p->p.submitted)).orElseThrow();
+                return latest.fill!=null && latest.markTime>0 && latest.mark!=null && !latest.trendBroken
+                        && latest.mark.compareTo(latest.fill)>0
+                        && latest.mark.compareTo(latest.fill.multiply(BigDecimal.ONE.add(limits().addMinProfit)))>=0
+                        && !latest.flatten && latest.closeId==null
+                        && !latest.stockExit && !latest.levelExit && !latest.review;
+            }
+            // Legacy paper-only add-ons: one per setup on the same side and expiry.
+            var setup=addonSetup(key,symbol);
+            return "PAPER".equals(mode) && limits().contract(symbol).paperFreshAddons && setup!=null
+                    && !base.addedSetups.contains(setup) && original.type()==contract.type()
                     && original.expiry().equals(contract.expiry());
+        }
+        Set<String> openSymbols() {
+            var result=new HashSet<String>();
+            for(var p:positions.values()) result.add(p.active.plan().symbol());
+            return result;
+        }
+        private static String stackSetup(String key,String symbol) {
+            for(String setup:List.of("fresh","reversal","continuation"))
+                if(key.startsWith(symbol+"-"+setup+"-")) return setup;
+            return null;
         }
 
         private static String addonKey(Ticket ticket) { return root(ticket)+"#"+ticket.group(); }
@@ -212,7 +242,8 @@ final class OptionLedger implements AutoCloseable {
             if(addon) {
                 var base=positions.get(etf);
                 p.parentGroup=base.active.group();
-                base.addedSetups.add(addonSetup(key,ticket.plan().symbol()));
+                var legacy=addonSetup(key,ticket.plan().symbol());
+                if(legacy!=null) base.addedSetups.add(legacy);
                 positions.put(addonKey(ticket),p);
             } else positions.put(etf,p);
             return p;
@@ -264,9 +295,9 @@ final class OptionLedger implements AutoCloseable {
                 current=mapper.readValue(path.toFile(),State.class);
                 for(var e:current.positions.entrySet()) {
                     var p=e.getValue();
-                    boolean addon=p.parentGroup!=null && "PAPER".equals(current.mode);
-                    if(!e.getKey().equals(addon?State.addonKey(p.active):root(p.active))
-                            || (p.parentGroup!=null && !addon)) throw new IOException("Journal identity mismatch");
+                    // Add-on positions are keyed by group in every mode (paper add-ons and per-symbol stacking).
+                    if(!e.getKey().equals(p.parentGroup!=null?State.addonKey(p.active):root(p.active)))
+                        throw new IOException("Journal identity mismatch");
                 }
             }
             if(!day.toString().equals(current.date)) {

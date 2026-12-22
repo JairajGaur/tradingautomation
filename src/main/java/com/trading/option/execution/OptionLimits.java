@@ -34,6 +34,11 @@ final class OptionLimits {
     final List<Step> steps;
 
     final OptionLimits call,put;
+    final Map<String,Integer> symbolLimits;
+    /** Minimum gain of the most recent position, as a fraction of its fill, before another is added. */
+    final BigDecimal addMinProfit;
+    /** Open positions allowed for one underlying, never more than max-positions. */
+    int symbolLimit(String root) { return Math.min(symbolLimits.getOrDefault(root,1),positions); }
     final String mode,entryPrice;
     final boolean stockEma,stockBreak,stockTrend,plain,stockFilters;
     final int entryPeriod,stopPeriod,fast,slow,greenBars;
@@ -162,6 +167,21 @@ final class OptionLimits {
         depth=config.number("max-otm",2,0,20);
         itm=config.number("itm-strikes",0,0,com.trading.option.OptionContract.MAX_ITM_STRIKES); // in-the-money strikes scanned inside the at-the-money strike
         positions=config.number("max-positions",3,1,100);
+        // Per-symbol position limit, e.g. "SPY=3,QQQ=2". Unlisted symbols allow 1; max-positions caps every value.
+        var perSymbol=new LinkedHashMap<String,Integer>();
+        for(String item:config.get("max-positions-per-symbol","").split(",",-1)) {
+            if(item.isBlank()) continue;
+            var parts=item.trim().split("=",-1);
+            String root=parts[0].trim().toUpperCase(Locale.ROOT);
+            if(parts.length!=2 || !root.matches("[A-Z]{1,6}") || !parts[1].trim().matches("[0-9]{1,3}")
+                    || Integer.parseInt(parts[1].trim())<1 || perSymbol.containsKey(root))
+                throw new IllegalArgumentException("Expected SYMBOL=count pairs for max-positions-per-symbol");
+            perSymbol.put(root,Integer.parseInt(parts[1].trim()));
+        }
+        symbolLimits=Map.copyOf(perSymbol);
+        addMinProfit=config.decimal("add-min-profit-pct","10").movePointLeft(2);
+        if(addMinProfit.signum()<0 || addMinProfit.compareTo(BigDecimal.TEN)>0)
+            throw new IllegalArgumentException("add-min-profit-pct must be 0 to 1000");
         holdMinutes=config.number("max-hold-minutes",30,1,390);
         quoteAge=config.number("max-quote-age-ms",5000,1,60000);
         active=config.number("min-active-bars",12,0,15);

@@ -15,10 +15,17 @@ final class WebullOptionOrders extends OptionBroker {
     // This adapter is scoped to one reconciliation cycle. Webull assigns its own
     // group ID. All legs of a ticket must consistently identify the same group.
     private final Map<String,String> groups=new HashMap<>();
+    // The ledger's open option contracts. Holdings and orders on these are the engine's own.
+    private final java.util.function.Supplier<Set<String>> known;
     WebullOptionOrders(WebullV3Client client, String account) {
+        this(client,account,Set::of);
+    }
+    WebullOptionOrders(WebullV3Client client, String account, java.util.function.Supplier<Set<String>> known) {
         this.client = client;
         this.account = account;
+        this.known = known;
     }
+    @Override boolean supportsIndependentAddons() { return true; }
 
     private static Map<String,Object> legOrder(OptionContract c, String id, String role, BigDecimal price) {
         boolean buy = role.equals("MASTER");
@@ -67,7 +74,7 @@ final class WebullOptionOrders extends OptionBroker {
 
     // The equity holdings mapper drops signed positions. Inspect the raw first page and
     // refuse to trade on ambiguous, truncated or unrecognised snapshots.
-    private void checkExposure(BrokerResponse response, String field, OptionContract contract) {
+    private static JsonNode rows(BrokerResponse response, String field) {
         if (!response.success() || response.body() == null) throw new IllegalStateException("No account snapshot");
         JsonNode root = response.body();
         if (root.path("has_next").asBoolean() || root.path("has_more").asBoolean()
@@ -83,12 +90,52 @@ final class WebullOptionOrders extends OptionBroker {
             rows=root.path("data");
         }
         if (!rows.isArray() || rows.size() >= 100) throw new IllegalStateException("Unknown account snapshot");
-        for (var row : rows) {
+        return rows;
+    }
+    private void checkExposure(BrokerResponse response, String field, OptionContract contract) {
+        for (var row : rows(response, field)) {
             String symbol = row.path("symbol").asText("").replace(" ", "");
             if (symbol.isBlank() || symbol.equals(contract.underlying())
                     || symbol.matches(contract.underlying() + "[0-9]{6}[CP][0-9]{8}"))
                 throw new IllegalStateException("Existing or ambiguous exposure");
         }
+    }
+    /** OCC symbol of a single-leg option row; malformed or multi-leg rows fail closed. */
+    private static String rowContract(JsonNode row, String underlying, String strikeKey) {
+        var legs=row.path("legs");
+        if (!"SINGLE".equals(row.path("option_strategy").asText()) || !legs.isArray() || legs.size()!=1)
+            throw new IllegalStateException("Existing or ambiguous exposure");
+        var leg=legs.get(0);
+        if (!underlying.equals(leg.path("symbol").asText()) || !leg.hasNonNull(strikeKey)
+                || !leg.hasNonNull("option_expire_date") || !leg.hasNonNull("option_type")
+                || leg.has("option_contract_multiplier") && leg.path("option_contract_multiplier").asInt()!=100)
+            throw new IllegalStateException("Existing or ambiguous exposure");
+        try {
+            return OptionContract.of(underlying, java.time.LocalDate.parse(leg.path("option_expire_date").asText()),
+                    OptionContract.Type.valueOf(leg.path("option_type").asText()), number(leg,strikeKey), null).occSymbol();
+        } catch (RuntimeException malformed) { throw new IllegalStateException("Existing or ambiguous exposure"); }
+    }
+    private void checkAddonExposure(BrokerResponse response, String field, String strikeKey,
+                                    OptionContract contract, Set<String> own) {
+        for (var row : rows(response, field)) {
+            String symbol = row.path("symbol").asText("").replace(" ", "");
+            String occ;
+            if (symbol.isBlank()) throw new IllegalStateException("Existing or ambiguous exposure");
+            if (symbol.matches(contract.underlying() + "[0-9]{6}[CP][0-9]{8}")) occ = symbol;
+            else if (symbol.equals(contract.underlying())) {
+                // Shares or any non-option row on the underlying always block.
+                if (row.has("instrument_type") && !"OPTION".equals(row.path("instrument_type").asText()))
+                    throw new IllegalStateException("Existing or ambiguous exposure");
+                occ = rowContract(row, contract.underlying(), strikeKey);
+            } else continue;
+            if (occ.equals(contract.occSymbol()) || !own.contains(occ))
+                throw new IllegalStateException("Existing or ambiguous exposure");
+        }
+    }
+    @Override void checkAddonExposure(OptionContract contract, Set<String> own) {
+        if (own.contains(contract.occSymbol())) throw new IllegalStateException("Contract already open");
+        checkAddonExposure(client.positions(account,100,null), "holdings", "option_exercise_price", contract, own);
+        checkAddonExposure(client.openOrders(account,100,null), "orders", "strike_price", contract, own);
     }
 
     void checkExposure(OptionContract contract) {
@@ -271,6 +318,11 @@ final class WebullOptionOrders extends OptionBroker {
             if (symbol.equals(underlying)) {
                 if (!"OPTION".equals(row.path("instrument_type").asText()))
                     throw new IllegalStateException("Ambiguous holding");
+                var other=known.get();
+                if (other.size()>1 && !occ.equals(rowContract(row,underlying,"option_exercise_price"))) {
+                    if (other.contains(rowContract(row,underlying,"option_exercise_price"))) continue;
+                    throw new IllegalStateException("Option contract mismatch");
+                }
                 var leg=singleOption(row,OptionContract.parse(occ),"option_exercise_price");
                 if (!"OPTION".equals(leg.path("instrument_type").asText()))
                     throw new IllegalStateException("Unexpected holding type");

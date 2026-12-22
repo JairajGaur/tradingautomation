@@ -17,6 +17,9 @@ final class PaperOptionBroker extends OptionBroker {
         if("PAPER".equals(state.mode) && !rules.limits().paperGuardrails) state.enableResearch(this);
     }
     @Override boolean supportsIndependentAddons() { return true; }
+    @Override void checkAddonExposure(OptionContract contract, java.util.Set<String> known) {
+        if(known.contains(contract.occSymbol())) throw new IllegalStateException("Contract already open");
+    }
     private OptionLedger.Position slot(Ticket t) {
         var p=state.position(t);
         if(p==null || !t.equals(p.active)) throw new IllegalStateException("Wrong paper ticket");

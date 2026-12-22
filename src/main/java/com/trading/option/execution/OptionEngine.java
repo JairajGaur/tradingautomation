@@ -183,6 +183,18 @@ abstract class OptionEngine {
         return current.supertrend();
     }
 
+    /** True when the entry Supertrend is DOWN on any completed bar that closed after the fill. */
+    static boolean trendBroken(List<Candle> bars,Instant last,long opened,OptionLimits limits) {
+        var completed=bars.stream().filter(c->!c.timestamp().isAfter(last)).toList();
+        if(completed.isEmpty()) return false;
+        var points=OptionSignals.supertrend(completed,limits);
+        for(int i=points.size()-1;i>=0;i--) {
+            var point=points.get(i);
+            if(point.candle().timestamp().getEpochSecond()+60<=opened) break;
+            if(point.direction()==SupertrendCalculator.Direction.DOWN) return true;
+        }
+        return false;
+    }
     static BigDecimal protectedPrice(BigDecimal fill, BigDecimal high, BigDecimal base) {
         return protectedPrice(fill,high,base,OptionLimits.DEFAULT);
     }
@@ -326,6 +338,7 @@ abstract class OptionEngine {
         authorize(plan);
         if(!(broker.supportsIndependentAddons() && book.state.canAdd(symbol,signal)))
             broker.checkExposure(com.trading.option.OptionContract.parse(symbol));
+        else broker.checkAddonExposure(com.trading.option.OptionContract.parse(symbol),book.state.openSymbols());
         var ticket=Ticket.newTicket(plan);
         arm(true);
         require(last.equals(lastBar()));
@@ -601,6 +614,8 @@ abstract class OptionEngine {
                 p.markTime=last.getEpochSecond();
                 var candles=bars(p.active.plan().symbol());
                 broker.observe(p,candles.stream().filter(c->regular(c.timestamp())).toList(),last);
+                if(p.fill!=null && !p.trendBroken)
+                    p.trendBroken=trendBroken(candles,last,p.opened,rules.limits().contract(p.active.plan().symbol()));
                 p.mark=candles.stream().filter(c->last.equals(c.timestamp()) && c.volume()>0)
                         .map(Candle::close).findFirst().orElseThrow();
             } catch(RuntimeException missing) {

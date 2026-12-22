@@ -151,6 +151,8 @@ const groups=[
  ['paper-guardrails','Apply guardrails in paper mode','No effect on live or sandbox'],
  ['initial-balance','New journal balance ($)','Existing balances carry forward'],
  ['max-positions','Concurrent positions','Includes pending entries'],
+ ['max-positions-per-symbol','Positions per symbol','SYMBOL=count, comma-separated, e.g. SPY=3. Unlisted symbols allow 1. Capped by concurrent positions. Extra positions need a filled Fresh first position, a different contract, and the most recent position still in its option Supertrend break and in profit. Fresh, Reversal or Continuation, either side.'],
+ ['add-min-profit-pct','Add-on minimum profit (%)','The most recent position on the symbol must be up at least this much (from its fill, at the latest completed bar) before another is added. 0 means any profit.'],
  ['daily-profit-goal','Realized profit goal ($)'],['daily-max-drawdown','Daily drawdown ($)','Triggers supervised liquidation'],
  ['daily-trade-limit','Daily trade count','0 disables the limit'],['daily-loss-limit','Daily realized loss limit ($)','Pause entries for the session when net losses on closed trades reach this amount. Open trades stay managed. 0 disables this limit.'],
  ['max-consecutive-losses','Consecutive losses','0 disables the limit']],
@@ -250,7 +252,7 @@ function build(side,source){
   else
   if(flag){field.add(new Option('On','true'));field.add(new Option('Off','false'))}
   else if(['entry-start','roll-time','entry-end','exit-time','reversal-intraday-start'].includes(key))field.type='time';
-  else if(!['st-frames','continuation-frames','symbols','next-day-eligible','setups','protection-steps'].includes(key)){
+  else if(!['st-frames','continuation-frames','symbols','next-day-eligible','setups','protection-steps','max-positions-per-symbol'].includes(key)){
    field.type='number';field.min=key==='continuation-min-stock-adx'?'-1':'0';field.step=['min-reward-risk','initial-balance','daily-profit-goal','daily-max-drawdown','daily-loss-limit','min-premium','max-premium','min-relative-volume'].includes(key)||key.endsWith('-factor')||key.endsWith('-pct')?'0.01':'1';
   }else row.classList.add('wide');
   if(key==='mode')row.classList.add('wide');

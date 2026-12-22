@@ -55,7 +55,7 @@ final class OptionLifecycle {
         var entry=broker.read(ticket,ticket.entry());
         check("MASTER".equals(entry.role()));
         if (entry.dead()) {
-            if(state.parentGroup!=null && broker instanceof PaperOptionBroker) check(broker.held(ticket)==0);
+            if(state.parentGroup!=null) check(broker.held(ticket)==0);
             else broker.checkExposure(com.trading.option.OptionContract.parse(ticket.plan().symbol()));
             book.state.finish(state,null,now,"cancelled");
             book.save();

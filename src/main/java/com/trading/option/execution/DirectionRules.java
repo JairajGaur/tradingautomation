@@ -8,7 +8,7 @@ final class DirectionRules {
     private DirectionRules() {}
     static final Set<String> GLOBAL=Set.of("symbols","next-day-eligible","external-closures",
             "paper-guardrails","initial-balance","max-positions","daily-profit-goal","daily-max-drawdown",
-            "daily-trade-limit","daily-loss-limit","max-consecutive-losses","entry-start","roll-time",
+            "max-positions-per-symbol","add-min-profit-pct","daily-trade-limit","daily-loss-limit","max-consecutive-losses","entry-start","roll-time",
             "entry-end","exit-time","research-exit-minutes","max-quote-age-ms");
     static final Map<String,String> DEFAULTS=Map.ofEntries(
             Map.entry("mode","stock"),Map.entry("orb-gate","legacy"),Map.entry("stock-ema","true"),Map.entry("stock-break","true"),

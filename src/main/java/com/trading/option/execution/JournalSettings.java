@@ -13,7 +13,7 @@ final class JournalSettings {
     static final List<String> BASE=List.of(
         "range-gate","range-minutes","confirmation-minutes","st-levels","st-exits","st-frames","min-reward-risk","external-closures",
         "symbols","next-day-eligible","setups","max-otm","itm-strikes",
-        "paper-guardrails","initial-balance","max-positions","daily-profit-goal","daily-max-drawdown",
+        "paper-guardrails","initial-balance","max-positions","max-positions-per-symbol","add-min-profit-pct","daily-profit-goal","daily-max-drawdown",
         "daily-trade-limit","daily-loss-limit","max-consecutive-losses",
         "entry-start","roll-time","entry-end","exit-time","max-hold-minutes","entry-timeout-seconds","research-exit-minutes",
         "min-premium","max-premium","target-pct","stop-buffer-pct","protection-steps","fresh-stock-stop",

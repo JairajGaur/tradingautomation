@@ -49,6 +49,8 @@ abstract class OptionBroker {
     // Broker routes must reconcile each bracket against aggregate contract holdings
     // before advertising support for multiple tickets on an underlying.
     boolean supportsIndependentAddons() { return false; }
+    /** Before an add-on entry: only the engine's own open contracts on this underlying may exist. */
+    void checkAddonExposure(OptionContract contract, Set<String> known) { throw new IllegalStateException("Add-ons unsupported"); }
     record ExternalFill(String entryOrder,String exitOrder,String execution,long opened,long closed,BigDecimal price) {}
     ExternalFill externalFill(Ticket ticket,Detail entry,Snapshot bracket,long submitted,long now) {
         throw new IllegalStateException("External execution unavailable");

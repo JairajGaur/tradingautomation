@@ -143,13 +143,13 @@ final class OptionExecution extends OptionEngine {
         arm(true);
         try (var book=ledger(id)) {
             cache.clear(); clearChains();
-            return enter(new WebullOptionOrders(client,id),book,symbol,limit,"manual-"+symbol+"-"+lastBar(),lastBar());
+            return enter(new WebullOptionOrders(client,id,book.state::openSymbols),book,symbol,limit,"manual-"+symbol+"-"+lastBar(),lastBar());
         }
     }
 
     private OptionLedger.Position slot(OptionLedger book,String symbol) {
-        var p=book.state.positions.get(com.trading.option.OptionContract.parse(symbol).underlying());
-        require(p!=null && p.active.plan().symbol().equals(symbol));
+        var p=book.state.positions.values().stream().filter(x->x.active.plan().symbol().equals(symbol)).findFirst().orElse(null);
+        require(p!=null);
         return p;
     }
 
@@ -164,7 +164,7 @@ final class OptionExecution extends OptionEngine {
         var id=account();
         try (var book=ledger(id)) {
             var t=active(book,symbol);
-            return new Status(t,new WebullOptionOrders(client,id).snapshot(t));
+            return new Status(t,new WebullOptionOrders(client,id,book.state::openSymbols).snapshot(t));
         }
     }
 
@@ -173,7 +173,7 @@ final class OptionExecution extends OptionEngine {
         arm(false);
         try (var book=ledger(id)) {
             var t=active(book,symbol);
-            var broker=new WebullOptionOrders(client,id);
+            var broker=new WebullOptionOrders(client,id,book.state::openSymbols);
             var entry=broker.read(t,t.entry());
             require(entry.working() && "MASTER".equals(entry.role()) && slot(book,symbol).cancellations.add(t.entry()));
             book.save();
@@ -193,7 +193,7 @@ final class OptionExecution extends OptionEngine {
             var next=nextStop(slot(book,symbol),last);
             require(cache.get(symbol).stream().anyMatch(c->last.equals(c.timestamp()) && c.close().compareTo(next)>0));
             require(last.equals(lastBar()));
-            var broker=new WebullOptionOrders(client,id);
+            var broker=new WebullOptionOrders(client,id,book.state::openSymbols);
             if(rules.limits().reconcileExternal) require(broker.held(t)==1);
             var before=broker.snapshot(t);
             broker.check(t,before);
@@ -240,7 +240,7 @@ final class OptionExecution extends OptionEngine {
         try (var book=ledger(id)) {
             boolean trail=cfg.stopReplaceEnabled() && automation.trailingEnabled();
             try {
-                cycle(book,new WebullOptionOrders(client,id),automation.entriesEnabled(),trail,automation.liquidationEnabled());
+                cycle(book,new WebullOptionOrders(client,id,book.state::openSymbols),automation.entriesEnabled(),trail,automation.liquidationEnabled());
             } finally {
                 OptionReport.publish(book,deliver);
             }
