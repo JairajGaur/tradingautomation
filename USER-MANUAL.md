@@ -22,6 +22,18 @@ WEBULL_APP_KEY=<key> WEBULL_APP_SECRET=<secret> java -jar build/libs/tradingauto
 | `TELEGRAM_OPTION_VOLST_CHAT_ID` | Chat ID for Option Vol+ST alerts |
 | `APP_OPTIONEXECUTION_TOKEN` | Bearer token to protect option journal REST endpoints (leave blank to skip auth) |
 
+## Keep the Mac awake
+
+A sleeping Mac freezes the app. The options engine scans only the latest completed minute and does not
+back-fill missed scans, so any entry signal during the sleep is lost. `scripts/app/start.sh` already wraps
+the app with `caffeinate`. When starting the jar directly, run:
+
+```sh
+caffeinate -i java -jar build/libs/tradingautomation-0.0.1-SNAPSHOT.jar
+```
+
+Keep the laptop plugged in and the lid open. `caffeinate -i` does not override lid closure or a manual Sleep.
+
 ## Logs
 
 By default Spring Boot logs to **stdout only** — no file is written.

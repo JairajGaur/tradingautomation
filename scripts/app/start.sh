@@ -58,6 +58,11 @@ echo "Starting trading-automation (mode is set in application.yml app.engine.mod
 echo "  logs -> $LOG_FILE"
 nohup ./gradlew bootRun > "$LOG_FILE" 2>&1 &
 echo $! > "$PID_FILE"
+# macOS: prevent idle sleep while the app runs. A sleeping Mac freezes the JVM and
+# the engine does not back-fill missed entry scans. Exits when the app process exits.
+if command -v caffeinate >/dev/null 2>&1; then
+  nohup caffeinate -i -w "$(cat "$PID_FILE")" >/dev/null 2>&1 &
+fi
 echo "Started with PID $(cat "$PID_FILE"). Tailing startup (Ctrl-C to stop tailing; app keeps running)..."
 
 # Tail until we see the started banner or a failure, then detach.
