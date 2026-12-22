@@ -55,14 +55,16 @@ final class OptionLifecycle {
         var entry=broker.read(ticket,ticket.entry());
         check("MASTER".equals(entry.role()));
         if (entry.dead()) {
-            broker.checkExposure(com.trading.option.OptionContract.parse(ticket.plan().symbol()));
+            if(state.parentGroup!=null && broker instanceof PaperOptionBroker) check(broker.held(ticket)==0);
+            else broker.checkExposure(com.trading.option.OptionContract.parse(ticket.plan().symbol()));
             book.state.finish(state,null,now,"cancelled");
             book.save();
             return;
         }
         if (entry.working()) {
             var expiry=com.trading.option.OptionContract.parse(ticket.plan().symbol()).expiry();
-            if (state.flatten || !side.enabled() || now-state.submitted>=side.orderSeconds ||
+            if (state.flatten || !side.enabled() || (state.parentGroup!=null && book.state.addonParent(state)==null)
+                    || now-state.submitted>=side.orderSeconds ||
                     book.state.cancelPending(expiry,java.time.Instant.ofEpochSecond(now)))
                 cancel(ticket.entry(),entry);
             return;

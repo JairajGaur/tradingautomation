@@ -43,6 +43,15 @@ public record OptionPlan(String symbol, BigDecimal limit, BigDecimal target, Big
         return trend.multiply(BigDecimal.ONE.subtract(limits.buffer)).setScale(2, RoundingMode.DOWN);
     }
 
+    OptionPlan withFlipStop(BigDecimal flipLow,BigDecimal maximumRisk) {
+        var initialStop=flipLow.setScale(2,RoundingMode.CEILING).subtract(new BigDecimal("0.01"));
+        if(maximumRisk.signum()>0)
+            initialStop=initialStop.max(limit.multiply(BigDecimal.ONE.subtract(maximumRisk)).setScale(2,RoundingMode.CEILING));
+        if(initialStop.signum()<=0 || initialStop.compareTo(limit)>=0)
+            throw new IllegalArgumentException("Invalid stop below option ST flip candle");
+        return new OptionPlan(symbol,limit,target,initialStop);
+    }
+
     static OptionPlan create(OptionContract c, BigDecimal limit, BigDecimal trend,
                              BigDecimal spot, BigDecimal ema, boolean confirmedWick, java.util.List<String> symbols) {
         return create(c,limit,trend,spot,ema,confirmedWick,symbols,false);

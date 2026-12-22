@@ -46,6 +46,9 @@ abstract class OptionBroker {
 
 
     void observe(OptionLedger.Position p, java.util.List<com.trading.model.Candle> bars, java.time.Instant last) {}
+    // Broker routes must reconcile each bracket against aggregate contract holdings
+    // before advertising support for multiple tickets on an underlying.
+    boolean supportsIndependentAddons() { return false; }
     record ExternalFill(String entryOrder,String exitOrder,String execution,long opened,long closed,BigDecimal price) {}
     ExternalFill externalFill(Ticket ticket,Detail entry,Snapshot bracket,long submitted,long now) {
         throw new IllegalStateException("External execution unavailable");

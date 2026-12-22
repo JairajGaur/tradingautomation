@@ -304,6 +304,13 @@ abstract class OptionEngine {
         if(line==null) throw new IllegalArgumentException("Missing Supertrend stop for "+symbol);
         var proposed=OptionPlan.create(c,limit,line,closes.get(closes.size()-1),
                 limits.stockEma?EmaCalculator.calculate(closes,600):null,wick,symbols(c.underlying(),c.expiry()),unrestricted(),limits);
+        boolean freshOrReversal=key.startsWith(symbol+"-fresh-") || key.startsWith(symbol+"-reversal-");
+        if(limits.optionFlipStop && freshOrReversal) {
+            var points=OptionSignals.supertrend(optionBars,limits);
+            var flip=points.stream().filter(SupertrendCalculator.Point::flip).reduce((earlier,later)->later)
+                    .orElseThrow(()->new IllegalArgumentException("Missing option Supertrend flip candle"));
+            proposed=proposed.withFlipStop(flip.candle().low(),limits.optionMaxInitialRisk);
+        }
         if(paperUniverse() && market==null) proposed=replayPlan(proposed);
         if(!unrestricted()) checkDistance(proposed,key,state,optionBars.get(optionBars.size()-1),limits);
         return proposed;
@@ -317,7 +324,8 @@ abstract class OptionEngine {
         require(!book.state.entriesHalted() && last.equals(lastBar()));
         var plan=plan(symbol,limit,signal,book.state);
         authorize(plan);
-        broker.checkExposure(com.trading.option.OptionContract.parse(symbol));
+        if(!(broker.supportsIndependentAddons() && book.state.canAdd(symbol,signal)))
+            broker.checkExposure(com.trading.option.OptionContract.parse(symbol));
         var ticket=Ticket.newTicket(plan);
         arm(true);
         require(last.equals(lastBar()));
@@ -326,15 +334,15 @@ abstract class OptionEngine {
         String root=OptionLedger.root(ticket);
         var reference=rules.limits().contract(symbol).freshStockStop && signal.startsWith(symbol+"-fresh-")
                 ? flipReference(bars(root),symbol,signal,last) : null;
-        book.state.reserve(ticket,signal,clock.instant().getEpochSecond());
-        if(reference!=null) setStockStop(book.state.positions.get(root),reference);
+        var position=book.state.reserve(ticket,signal,clock.instant().getEpochSecond());
+        if(reference!=null) setStockStop(position,reference);
         book.save();
         try {
             arm(true);
             require(last.equals(lastBar()) && !expired(expiry));
         } catch (RuntimeException beforeSubmission) {
             // Only release a reservation when the broker has never been called.
-            book.state.positions.remove(OptionLedger.root(ticket));
+            book.state.release(position,true);
             book.save();
             throw beforeSubmission;
         }
@@ -570,7 +578,7 @@ abstract class OptionEngine {
         // Resting exits may already have filled before this candle closed.
         // Settle them before recording portfolio equity at the new marks.
         RuntimeException failure=null;
-        var occupied=Set.copyOf(s.positions.keySet());
+        var occupied=s.positions.values().stream().map(p->OptionLedger.root(p.active)).collect(java.util.stream.Collectors.toSet());
         for(var p:List.copyOf(s.positions.values())) {
             try {
                 var lifecycle=new OptionLifecycle(book,broker,p);
@@ -647,7 +655,7 @@ abstract class OptionEngine {
         for(var candidate:candidates) {
             if((stale && !s.research()) || s.full()) break;
             var root=com.trading.option.OptionContract.parse(candidate.symbol()).underlying();
-            if(occupied.contains(root) || s.positions.containsKey(root)
+            if((occupied.contains(root) || s.rootOccupied(root)) && !(broker.supportsIndependentAddons() && s.canAdd(candidate.symbol(),candidate.key()))
                     || s.trades.stream().anyMatch(t->t.signal().equals(candidate.key()))) continue;
             OptionPlan proposed;
             try { proposed=plan(candidate.symbol(),candidate.premium(),candidate.key(),s); }

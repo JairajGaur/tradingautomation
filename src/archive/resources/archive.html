@@ -322,6 +322,8 @@ $('latest').onclick=()=>load('last'+defaults(val('frame')),'latest');
 $('frame').onchange=sessionMode;
 fetch('/catalog').then(r=>r.json()).then(d=>{
  symbols=d.symbols;frames=d.frames;symbols.forEach(s=>$('symbol').add(new Option(s,s)));frames.forEach(f=>$('frame').add(new Option(f,f)));
- $('frame').value='M5';$('latest').click()
+ $('frame').value='M5';
+ if(new URLSearchParams(location.search).get('mode')==='replay')mode(true);
+ else $('latest').click()
 }).catch(()=>set('status','Unable to load universe.txt. Refresh to retry.'));
 </script></body></html>

@@ -16,6 +16,13 @@ final class DirectionRules {
             Map.entry("stop-st-period","7"),Map.entry("stop-st-factor","2"),Map.entry("ema-fast","9"),
             Map.entry("ema-slow","20"),Map.entry("green-bars","2"),Map.entry("entry-price","default"),
             Map.entry("continuation-stock-gate","false"),Map.entry("continuation-frames","3,5,15,30,60"),
+            Map.entry("continuation-method","opening"),Map.entry("continuation-st-anchor","either"),
+            Map.entry("continuation-establish-minutes","15"),
+            Map.entry("continuation-price-structure","false"),
+            Map.entry("continuation-swing-width","2"),Map.entry("continuation-swing-lookback","30"),
+            Map.entry("option-strong-confirmation","false"),Map.entry("option-min-body-pct","0"),
+            Map.entry("option-flip-stop","false"),Map.entry("option-max-initial-risk-pct","0"),
+            Map.entry("paper-fresh-addons","false"),
             Map.entry("continuation-min-agree","0"),Map.entry("continuation-st-period","7"),
             Map.entry("continuation-st-factor","2"),Map.entry("continuation-st-slope","true"),
             Map.entry("continuation-max-pullback-pct","30"),Map.entry("continuation-min-stock-adx","-1"));

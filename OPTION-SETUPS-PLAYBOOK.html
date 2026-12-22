@@ -222,8 +222,8 @@ h3{font-size:.9rem;font-weight:600;color:var(--text);margin:1.25rem 0 .5rem}
         </div>
 
         <div class="setup-panel" id="panel-continuation">
-          <div class="stock-note"><strong>Directional stock session (optional).</strong> Enable Continuation stock trend separately for CALL or PUT. Require a directional shortest opening candle, majority completed higher-timeframe opening and latest candles with aligned stock ST(7,2), and a controlled session pullback. Continuation has an independent ADX override. An enabled option Continuation still needs its own EMA20 pullback and breakout.</div>
-          <div class="stock-note">Same stock direction, M15 EMA alignment and ADX checks as Fresh. No additional stock-specific rule.</div>
+          <div class="stock-note"><strong>Directional stock session (optional).</strong> Enable Continuation stock trend separately for CALL or PUT. Choose opening confirmation or Sustained Supertrend. Sustained ST requires M3 or M5 to establish the direction by 09:45 ET, a majority of aligned completed stock timeframes and no later opposite ST flip in a voting frame. Optional confirmed swing structure requires higher highs and lows for CALL or lower highs and lows for PUT. Continuation has an independent ADX override and still needs its option EMA20 pullback and breakout.</div>
+          <div class="stock-note">Optional paper add-ons allow an independent Reversal and Continuation ticket while a same-side Fresh trade is open. Broker add-ons require multi-ticket reconciliation.</div>
           <div class="checklist">
             <div class="check-item"><div class="check-icon">📐</div><div><div class="check-title">EMA600 + M15 EMA9/20 + ADX ≥ 20</div><div class="check-desc">Identical to Fresh Breakout. See tab 1.</div></div></div>
           </div>

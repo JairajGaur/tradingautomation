@@ -15,10 +15,14 @@ final class OptionLimits {
     final int rangeMinutes,confirmationMinutes;
     final List<Integer> frames;
     final BigDecimal rewardRisk;
-    final int minStockAdx,continuationAdx,continuationAgreement,continuationStPeriod;
+    final int minStockAdx,continuationAdx,continuationAgreement,continuationStPeriod,continuationEstablishMinutes,
+            continuationSwingWidth,continuationSwingLookback;
     final boolean continuationStockGate,continuationStSlope;
+    final boolean continuationPriceStructure,optionStrongConfirmation,optionFlipStop,paperFreshAddons;
+    final BigDecimal optionMinBody,optionMaxInitialRisk;
     final BigDecimal continuationStFactor,continuationMaxPullback;
     final List<Integer> continuationFrames;
+    final String continuationMethod,continuationStAnchor;
     final boolean requireNewFlipAfterLoss;
     final int dailyTrades,lossStreak;
     final BigDecimal dailyLoss;
@@ -102,10 +106,28 @@ final class OptionLimits {
         int adx=config.number("min-stock-adx",20,0,100);
         minStockAdx=stockFilters?adx:0;
         continuationStockGate=config.flag("continuation-stock-gate","false") && stockFilters;
+        continuationMethod=config.get("continuation-method","opening");
+        continuationStAnchor=config.get("continuation-st-anchor","either");
+        continuationEstablishMinutes=config.number("continuation-establish-minutes",15,1,60);
+        continuationPriceStructure=config.flag("continuation-price-structure","false");
+        continuationSwingWidth=config.number("continuation-swing-width",2,1,5);
+        continuationSwingLookback=config.number("continuation-swing-lookback",30,continuationSwingWidth*4+1,100);
+        optionStrongConfirmation=config.flag("option-strong-confirmation","false");
+        optionMinBody=config.decimal("option-min-body-pct","0").movePointLeft(2);
+        optionFlipStop=config.flag("option-flip-stop","false");
+        optionMaxInitialRisk=config.decimal("option-max-initial-risk-pct","0").movePointLeft(2);
+        paperFreshAddons=config.flag("paper-fresh-addons","false");
+        if(optionMinBody.compareTo(BigDecimal.ONE)>0 || optionMaxInitialRisk.compareTo(BigDecimal.ONE)>0)
+            throw new IllegalArgumentException("Invalid option confirmation or initial risk percentage");
+        if(!Set.of("opening","sustained-st").contains(continuationMethod)
+                || !Set.of("either","m3","m5","both").contains(continuationStAnchor))
+            throw new IllegalArgumentException("Invalid Continuation confirmation method or ST anchor");
         continuationFrames=Arrays.stream(config.get("continuation-frames","3,5,15,30,60").split(",",-1))
                 .map(String::trim).map(Integer::parseInt).distinct().sorted().toList();
         if(continuationFrames.stream().anyMatch(i->i<3 || 60%i!=0))
             throw new IllegalArgumentException("Continuation stock timeframes must divide 60 and be at least 3");
+        if(continuationMethod.equals("sustained-st") && !continuationAnchorAgrees(continuationFrames))
+            throw new IllegalArgumentException("Continuation timeframes must include the selected M3/M5 ST anchor");
         int majority=continuationFrames.size()/2+1;
         int agreement=config.number("continuation-min-agree",0,0,continuationFrames.size());
         if(agreement!=0 && agreement<majority) throw new IllegalArgumentException("Continuation requires a majority");
@@ -146,6 +168,15 @@ final class OptionLimits {
                 || target.signum()==0 || buffer.compareTo(BigDecimal.ONE)>=0
                 || waitGap.compareTo(skipGap)>0 || skipGap.compareTo(BigDecimal.ONE)>0)
             throw new IllegalArgumentException("Invalid option time, price or risk limits");
+    }
+
+    boolean continuationAnchorAgrees(List<Integer> frames) {
+        return switch(continuationStAnchor) {
+            case "m3" -> frames.contains(3);
+            case "m5" -> frames.contains(5);
+            case "both" -> frames.contains(3) && frames.contains(5);
+            default -> frames.contains(3) || frames.contains(5);
+        };
     }
 
     private static List<Step> parseSteps(String value) {

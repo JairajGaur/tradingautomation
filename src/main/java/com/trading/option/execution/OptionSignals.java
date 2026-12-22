@@ -216,10 +216,23 @@ final class OptionSignals {
         var setup=limits.plain?"plain":SetupEvaluator.classify(wick!=null, bars, slow, flip, cross);
         if(wick==null && rejection && limits.setups.contains("reversal")) setup="reversal";
         if (!limits.plain && !limits.setups.contains(setup)) return blocked(reject,"No enabled setup");
+        if(limits.optionStrongConfirmation && (setup.equals("fresh") || setup.equals("reversal"))
+                && !(strongConfirmation(bars.get(flip+1),limits.optionMinBody)
+                && bars.get(flip+1).close().compareTo(bars.get(flip).high())>0)
+                && !strongConfirmation(b,limits.optionMinBody))
+            return blocked(reject,"Wait for strong option confirmation");
         String key=setup+"-"+(wick!=null ? wick : at);
         var limit=limits.useEmaPrice(ema20Entry) ? entryLimit(slow[n],b.close()) : b.close();
         if(limit==null || limit.compareTo(st.get(n).supertrend())<=0) return blocked(reject,"Entry below Supertrend");
         return new Signal(symbol,symbol+"-"+key,limit,volume,time,at);
+    }
+
+    static boolean strongConfirmation(Candle candle,BigDecimal minimumBody) {
+        var body=candle.close().subtract(candle.open());
+        var range=candle.high().subtract(candle.low());
+        var upperWick=candle.high().subtract(candle.close());
+        return body.signum()>0 && range.signum()>0 && body.compareTo(range.multiply(minimumBody))>=0
+                && upperWick.compareTo(body)<=0;
     }
     private static Signal blocked(java.util.function.Consumer<String> reject,String reason) {
         reject.accept(reason);

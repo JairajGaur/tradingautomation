@@ -78,6 +78,8 @@ final class ReplaySettings {
             case "directional-fixed","directional-trailing" -> {
                 values.put("initial-balance","1000");
                 var sourceLimits=simulator.rules.limits();
+                var method=env.getProperty("ARCHIVE_PAPER_CONTINUATION_METHOD","opening");
+                boolean custom=Boolean.parseBoolean(env.getProperty("ARCHIVE_PAPER_CUSTOM_SETUP","false"));
                 for(String side:List.of("call","put")) {
                     var saved=side.equals("call")?sourceLimits.call:sourceLimits.put;
                     String prefix=side+"-";
@@ -87,13 +89,24 @@ final class ReplaySettings {
                         values.put(prefix+filter,"false");
                     values.put(prefix+"max-otm","10");
                     values.put(prefix+"continuation-stock-gate","true");
+                    values.put(prefix+"continuation-method",method);
+                    values.put(prefix+"continuation-st-anchor","either");
+                    values.put(prefix+"continuation-establish-minutes","15");
                     values.put(prefix+"continuation-frames","3,5,15,30,60");
                     values.put(prefix+"continuation-min-agree","0");
                     values.put(prefix+"continuation-st-period","7");
                     values.put(prefix+"continuation-st-factor","2");
-                    values.put(prefix+"continuation-st-slope","true");
+                    values.put(prefix+"continuation-st-slope",String.valueOf(method.equals("opening")));
                     values.put(prefix+"continuation-max-pullback-pct","30");
                     values.put(prefix+"continuation-min-stock-adx","0");
+                    values.put(prefix+"continuation-price-structure",String.valueOf(custom));
+                    values.put(prefix+"continuation-swing-width","2");
+                    values.put(prefix+"continuation-swing-lookback","30");
+                    values.put(prefix+"option-strong-confirmation",String.valueOf(custom));
+                    values.put(prefix+"option-min-body-pct","0");
+                    values.put(prefix+"option-flip-stop",String.valueOf(custom));
+                    values.put(prefix+"option-max-initial-risk-pct",custom?"20":"0");
+                    values.put(prefix+"paper-fresh-addons",String.valueOf(custom));
                     values.put(prefix+"target-pct","50");
                     values.put(prefix+"protection-steps","20/0,30/10,40/20");
                 }

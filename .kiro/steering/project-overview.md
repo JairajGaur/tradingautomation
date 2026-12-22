@@ -171,6 +171,30 @@ the scan. The Continuation-only ADX override defaults to −1 (inherit), 0 bypas
 or enter a separate threshold. Fresh, Reversal, Wick and other existing rules keep
 their original ADX behavior. Option Only and Plain Option bypass stock filters.
 
+Select **Sustained Supertrend** in the same directional journal group to use the
+first established RTH ST direction instead of opening candle direction and the
+session-open retracement limit. By default, either M3 or M5 must establish the
+trade direction by the close of a completed bar no later than 09:45 ET. The
+establishment window and anchor selection are configurable per direction. A frame
+already aligned on its first regular candle is established at that candle's close.
+Once a completed frame flips against the direction, it is disqualified for the
+rest of the session. At entry a majority must still have two aligned completed
+ST bars and the stock must be on the correct side of each voting ST line. Higher
+frames can establish when their complete bars become available. Optional slope
+uses the existing setting. The opening method remains the default for inherited
+journals, and Fresh, Reversal and Wick retain their option checks.
+The optional price structure check uses the last two confirmed swing highs and
+last two confirmed swing lows on each voting timeframe. CALL requires both to
+increase and PUT requires both to decrease. The default pivot confirmation is two
+completed bars on each side, with a 30-bar lookback. Fresh and Reversal can instead
+require a green option confirmation above the ST flip high with upper wick no
+larger than its body. When enabled, their initial stop is one tick below the
+option ST flip low, tightened by the configured initial risk cap, with subsequent
+protection using the existing Supertrend and profit-lock steps. Independent paper
+add-ons may open one Reversal and one Continuation on an active same-side Fresh
+position, each with its own ticket and stop. The broker capability remains off
+until aggregate same-contract holdings and independent brackets can be reconciled.
+
 For archived comparison set ARCHIVE_PAPER_DAY and ARCHIVE_PAPER_COMPARE=true for
 ArchivePaperTest. Both temporary ledgers start at $1,000. The second enables Fresh,
 Reversal and Continuation for stock-confirmed calls with the stock ORB gate enabled,
@@ -193,6 +217,11 @@ premium that cannot represent the 20% stop on a cent tick is rejected. Both
 profiles retain normal session exits, with no paper affordability or risk halts.
 Set `ARCHIVE_PAPER_SYMBOLS=SPY` (or a comma-separated symbol list) to restrict
 an isolated replay without editing the saved journal universe.
+Set `ARCHIVE_PAPER_CONTINUATION_METHOD=sustained-st` for the trailing comparison
+to use the M3-or-M5 15-minute establishment rule, majority ST agreement and
+Continuation ADX off. It permits a flat aligned ST line in the paper comparison.
+Set `ARCHIVE_PAPER_CUSTOM_SETUP=true` as well to test the confirmed swing structure,
+strong option confirmation, flip-low stop with a 20% cap and independent paper add-ons.
 
 ### Opt-in opening range, Supertrend and reconciliation
 

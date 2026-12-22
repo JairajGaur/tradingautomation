@@ -77,6 +77,14 @@ The ordinary classifier checks **Wick → Reversal → Fresh → Continuation**.
 - An older green ST without this pullback and breakout is insufficient.
 - The optional **Continuation · stock trend** journal group requires a directional opening and majority higher-timeframe agreement on the underlying, in addition to these option checks. Defaults are completed M3, M5, M15, M30 and M60 candles aligned from 09:30 ET, at least three of five with opening and latest candle direction, two aligned stock ST(7,2) bars and a rising CALL or falling PUT ST line. The shortest opening candle must point in the trade direction.
 - The stock must remain on the correct side of the session open. Maximum completed-close pullback from the favorable session excursion defaults to 30%, assessed from the earliest possible majority. Set zero to bypass the pullback limit. The Continuation-only ADX value can inherit the shared threshold (−1), be off (0), or use a separate threshold. The gate defaults off and is configurable independently for CALL and PUT.
+- The **Sustained Supertrend** method is an alternative to opening candle confirmation. Either M3 or M5 stock ST must establish the CALL/PUT direction within 15 minutes after 09:30 ET and stay aligned. A completed opposite flip permanently disqualifies that frame for the session. At least three of the five configured frames must agree, including the selected M3/M5 anchor. Higher timeframes establish as their bars complete. The session-open retracement rule does not apply in this mode. The Journal permits separate anchor, establishment deadline, timeframe majority and slope choices per direction.
+- Enable directional swing structure to require the last two confirmed swing highs and lows to advance for CALL or decline for PUT on every voting timeframe. Default pivot width is two completed candles on either side, within the latest 30 completed bars.
+
+### Optional entry and position controls
+
+- Fresh and Reversal can require a green option confirmation above the ST flip high with upper wick no larger than its body. If the first candle after the flip does not qualify, a later qualifying setup needs strong confirmation.
+- Fresh and Reversal can set the initial stop one tick below the ST flip candle low. The percentage initial-risk cap takes precedence when that level is too far from entry. The existing trailing Supertrend and progressive protection continue after entry.
+- The paper add-on setting allows one independently managed Reversal and one independently managed Continuation while a same-direction Fresh ticket remains open. Broker add-ons remain disabled pending multi-ticket reconciliation.
 
 ### 4. Whack-a-Mole
 

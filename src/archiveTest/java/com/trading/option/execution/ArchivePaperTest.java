@@ -129,8 +129,9 @@ class ArchivePaperTest {
             assertFalse(side.rangeGate || side.stockEma || side.stockTrend || side.stockBreak);
             assertTrue(side.continuationStockGate && side.setups.containsAll(List.of("fresh","reversal","continuation")));
             assertEquals(10,side.depth);
-            System.out.printf("DIRECTION setups=%s ORB=%s EMA600=%s M15=%s ADX=%d continuationADX=%d frames=%s%n",
-                    side.setups,side.rangeGate,side.stockEma,side.stockTrend,side.minStockAdx,side.continuationAdx,side.continuationFrames);
+            System.out.printf("DIRECTION setups=%s ORB=%s EMA600=%s M15=%s ADX=%d continuationADX=%d frames=%s continuationMethod=%s anchor=%s slope=%s%n",
+                    side.setups,side.rangeGate,side.stockEma,side.stockTrend,side.minStockAdx,side.continuationAdx,side.continuationFrames,
+                    side.continuationMethod,side.continuationStAnchor,side.continuationStSlope);
         }
         if(chains.isEmpty()) load(limits);
         System.out.printf("Replay symbols=%s setups=%s autoDistance=%s maxOTM=%d range=%s levels=%s exits=%s positions=%d drawdown=%s roll=%s%n",

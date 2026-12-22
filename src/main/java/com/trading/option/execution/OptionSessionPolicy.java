@@ -45,6 +45,16 @@ final class OptionSessionPolicy {
             result.put(side+"RangeGate",String.valueOf(profile.rangeGate));
             result.put(side+"MinStockAdx",String.valueOf(profile.minStockAdx));
             result.put(side+"ContinuationStockGate",String.valueOf(profile.continuationStockGate));
+            result.put(side+"ContinuationMethod",profile.continuationMethod);
+            result.put(side+"ContinuationStAnchor",profile.continuationStAnchor);
+            result.put(side+"ContinuationEstablishMinutes",String.valueOf(profile.continuationEstablishMinutes));
+            result.put(side+"ContinuationPriceStructure",String.valueOf(profile.continuationPriceStructure));
+            result.put(side+"ContinuationSwingWidth",String.valueOf(profile.continuationSwingWidth));
+            result.put(side+"ContinuationSwingLookback",String.valueOf(profile.continuationSwingLookback));
+            result.put(side+"OptionStrongConfirmation",String.valueOf(profile.optionStrongConfirmation));
+            result.put(side+"OptionFlipStop",String.valueOf(profile.optionFlipStop));
+            result.put(side+"OptionMaxInitialRiskPct",profile.optionMaxInitialRisk.movePointRight(2).toPlainString());
+            result.put(side+"PaperFreshAddons",String.valueOf(profile.paperFreshAddons));
             result.put(side+"ContinuationFrames",profile.continuationFrames.toString());
             result.put(side+"ContinuationMinAgree",String.valueOf(profile.continuationAgreement));
             result.put(side+"ContinuationAdx",String.valueOf(profile.continuationAdx));

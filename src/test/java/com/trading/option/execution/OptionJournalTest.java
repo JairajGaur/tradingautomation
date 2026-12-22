@@ -220,6 +220,13 @@ class OptionJournalTest {
         assertEquals(20,l.put.minStockAdx);
         assertEquals("true",policy.policy().get("putContinuationStockGate"));
         assertEquals("false",policy.policy().get("callContinuationStockGate"));
+        loaded.save(new JournalSettings.Update(loaded.view().revision(),Map.of(
+                "put-continuation-method","sustained-st","put-continuation-st-anchor","either",
+                "put-continuation-establish-minutes","15","put-continuation-st-slope","false"),false));
+        assertEquals("sustained-st",engine.rules.limits().put.continuationMethod);
+        assertEquals("opening",engine.rules.limits().call.continuationMethod);
+        assertEquals("either",policy.policy().get("putContinuationStAnchor"));
+        assertEquals("15",policy.policy().get("putContinuationEstablishMinutes"));
         assertThrows(ResponseStatusException.class,()->loaded.save(new JournalSettings.Update(
                 loaded.view().revision(),Map.of("put-continuation-min-agree","2"),false)));
     }

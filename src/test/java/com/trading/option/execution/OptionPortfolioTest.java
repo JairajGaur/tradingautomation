@@ -603,6 +603,89 @@ class OptionPortfolioTest {
         }
     }
 
+    @Test void strongConfirmationAndFlipStopRespectWickAndRiskCap() {
+        var plan=OptionExecutionTest.plan();
+        var strong=new Candle(plan.symbol(),start,new BigDecimal("1.00"),new BigDecimal("1.35"),new BigDecimal("0.98"),new BigDecimal("1.20"),100);
+        var weak=new Candle(plan.symbol(),start,new BigDecimal("1.00"),new BigDecimal("1.50"),new BigDecimal("0.98"),new BigDecimal("1.20"),100);
+        assertTrue(OptionSignals.strongConfirmation(strong,BigDecimal.ZERO));
+        assertFalse(OptionSignals.strongConfirmation(weak,BigDecimal.ZERO));
+        assertEquals(new BigDecimal("0.89"),plan.withFlipStop(new BigDecimal("0.90"),new BigDecimal("0.20")).stop());
+        assertEquals(new BigDecimal("0.80"),plan.withFlipStop(new BigDecimal("0.50"),new BigDecimal("0.20")).stop());
+        assertEquals(plan.target(),plan.withFlipStop(new BigDecimal("0.50"),new BigDecimal("0.20")).target());
+    }
+
+    @Test void paperAddonsUseIndependentTicketsAndRequireActiveSameDirectionFresh() throws Exception {
+        var rules=OptionEngine.Rules.from(Map.of("call-paper-fresh-addons","true","put-paper-fresh-addons","true",
+                "paper-guardrails","false")::get);
+        var plan=OptionExecutionTest.plan();
+        var primary=OptionBroker.Ticket.newTicket(plan);
+        var reversal=OptionBroker.Ticket.newTicket(plan);
+        var continuation=OptionBroker.Ticket.newTicket(plan);
+        long now=start.getEpochSecond();
+        try(var book=new OptionLedger(directory,day,json)) {
+            var s=book.state;
+            s.mode="PAPER";
+            s.configure(rules,LocalTime.of(16,0));
+            var broker=new PaperOptionBroker(s,rules);
+            var base=s.reserve(primary,plan.symbol()+"-fresh-test",now);
+            broker.place(primary);
+            assertFalse(s.canAdd(plan.symbol(),plan.symbol()+"-reversal-test"));
+            broker.observe(base,List.of(bar(plan.symbol(),0,100)),start);
+            new OptionLifecycle(book,broker,base).reconcile(now+7,false,true,false,()->null);
+            assertTrue(s.canAdd(plan.symbol(),plan.symbol()+"-reversal-test"));
+            var add=s.reserve(reversal,plan.symbol()+"-reversal-test",now+60);
+            broker.place(reversal);
+            assertFalse(s.canAdd(plan.symbol(),plan.symbol()+"-reversal-next"));
+            assertTrue(s.canAdd(plan.symbol(),plan.symbol()+"-continuation-test"));
+            var next=s.reserve(continuation,plan.symbol()+"-continuation-test",now+60);
+            broker.place(continuation);
+            broker.observe(add,List.of(bar(plan.symbol(),1,100)),start.plusSeconds(60));
+            broker.observe(next,List.of(bar(plan.symbol(),1,100)),start.plusSeconds(60));
+            assertEquals(1,broker.held(add.active));
+            assertEquals(1,broker.held(next.active));
+            assertEquals(3,s.positions.size());
+            book.save();
+        }
+        try(var book=new OptionLedger(directory,day,json)) {
+            var s=book.state;
+            s.configure(rules,LocalTime.of(16,0));
+            var broker=new PaperOptionBroker(s,rules);
+            var base=s.position(primary);
+            var add=s.position(reversal);
+            assertEquals(primary.group(),add.parentGroup);
+            broker.observe(base,List.of(bar(plan.symbol(),2,50)),start.plusSeconds(120));
+            new OptionLifecycle(book,broker,base).reconcile(now+127,false,true,false,()->null);
+            assertNull(s.position(primary));
+            assertEquals(1,broker.held(reversal));
+            assertEquals(1,broker.held(continuation));
+            assertFalse(s.canAdd(plan.symbol(),plan.symbol()+"-continuation-again"));
+            s.mode="LIVE";
+            assertFalse(s.canAdd(plan.symbol(),plan.symbol()+"-reversal-live"));
+        }
+    }
+
+    @Test void unfilledPaperAddonCanCancelWhileFreshRemainsOpen() throws Exception {
+        var rules=OptionEngine.Rules.from(Map.of("call-paper-fresh-addons","true","paper-guardrails","false")::get);
+        var plan=OptionExecutionTest.plan();
+        var primary=OptionBroker.Ticket.newTicket(plan);
+        var extra=OptionBroker.Ticket.newTicket(plan);
+        long now=start.getEpochSecond();
+        try(var book=new OptionLedger(directory,day,json)) {
+            var s=book.state;s.mode="PAPER";s.configure(rules,LocalTime.of(16,0));
+            var broker=new PaperOptionBroker(s,rules);
+            var base=s.reserve(primary,plan.symbol()+"-fresh-base",now);broker.place(primary);
+            broker.observe(base,List.of(bar(plan.symbol(),0,100)),start);
+            new OptionLifecycle(book,broker,base).reconcile(now+7,false,true,false,()->null);
+            var addon=s.reserve(extra,plan.symbol()+"-reversal-first",now+60);broker.place(extra);
+            var lifecycle=new OptionLifecycle(book,broker,addon);
+            lifecycle.reconcile(now+125,false,true,false,()->null);
+            lifecycle.reconcile(now+125,false,true,false,()->null);
+            assertNull(s.position(extra));
+            assertEquals(1,broker.held(primary));
+            assertTrue(s.canAdd(plan.symbol(),plan.symbol()+"-reversal-second"));
+        }
+    }
+
     @Test void livePriceRatchetsPersistAndGapSettlesOnce() throws Exception {
         long now=start.toEpochMilli()+10000;
         var t=OptionBroker.Ticket.newTicket(OptionExecutionTest.plan());

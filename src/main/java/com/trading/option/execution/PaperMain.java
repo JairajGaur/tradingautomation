@@ -66,7 +66,7 @@ class PaperMain extends OptionEngine {
             var broker=new PaperOptionBroker(s,rules);
             s.configure(rules,closeTime());
             var symbols=s.positions.values().stream().filter(p->p.fill!=null && !p.flatten)
-                    .map(p->p.active.plan().symbol()).toList();
+                    .map(p->p.active.plan().symbol()).distinct().toList();
             if(symbols.isEmpty()) return false;
             var rows=new java.util.ArrayList<OptionMarketData.Quote>();
             for(int i=0;i<symbols.size();i+=3)

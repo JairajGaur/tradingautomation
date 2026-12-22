@@ -37,6 +37,8 @@ final class OptionLedger implements AutoCloseable {
             return mark;
         }
         public Map<Long,BigDecimal> priorStops=new HashMap<>();
+        public String parentGroup;
+        public Set<String> addedSetups=new HashSet<>();
     }
 
     @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"entryHalt","lossHalt"}) // Legacy session flags
@@ -158,22 +160,76 @@ final class OptionLedger implements AutoCloseable {
             return plan.limit().movePointRight(2).compareTo(cash)<=0;
         }
 
-        void reserve(Ticket ticket,String key,long now) throws IOException {
+        boolean rootOccupied(String etf) {
+            return positions.values().stream().anyMatch(p->root(p.active).equals(etf));
+        }
+
+        private static String addonSetup(String key,String symbol) {
+            if(key.startsWith(symbol+"-reversal-")) return "reversal";
+            if(key.startsWith(symbol+"-continuation-")) return "continuation";
+            return null;
+        }
+
+        boolean canAdd(String symbol,String key) {
+            if(!"PAPER".equals(mode) || !limits().contract(symbol).paperFreshAddons) return false;
+            var contract=OptionContract.parse(symbol);
+            var base=positions.get(contract.underlying());
+            var setup=addonSetup(key,symbol);
+            if(base==null || setup==null || base.fill==null || base.targetId==null || base.review || base.flatten
+                    || base.closeId!=null || base.stockExit || base.levelExit || base.addedSetups.contains(setup)) return false;
+            var original=OptionContract.parse(base.active.plan().symbol());
+            return base.signal.startsWith(original.occSymbol()+"-fresh-") && original.type()==contract.type()
+                    && original.expiry().equals(contract.expiry());
+        }
+
+        private static String addonKey(Ticket ticket) { return root(ticket)+"#"+ticket.group(); }
+
+        Position position(Ticket ticket) {
+            var primary=positions.get(root(ticket));
+            if(primary!=null && ticket.equals(primary.active)) return primary;
+            return positions.get(addonKey(ticket));
+        }
+
+        Position addonParent(Position p) {
+            if(p.parentGroup==null) return null;
+            var base=positions.get(root(p.active));
+            return base!=null && p.parentGroup.equals(base.active.group()) && base.fill!=null
+                    && !base.flatten && !base.review ? base:null;
+        }
+
+        Position reserve(Ticket ticket,String key,long now) throws IOException {
             String etf=root(ticket);
-            if(positions.containsKey(etf)) throw new FileAlreadyExistsException("Unresolved option order for "+etf);
+            boolean addon=rootOccupied(etf);
+            if(addon && !canAdd(ticket.plan().symbol(),key)) throw new FileAlreadyExistsException("Unresolved option order for "+etf);
             if(full() || !limits().contract(ticket.plan().symbol()).enabled() || !limits().symbols.contains(etf) || !affordable(ticket.plan())
-                    || trades.stream().anyMatch(t->key.equals(t.signal())))
+                    || trades.stream().anyMatch(t->key.equals(t.signal())) || positions.values().stream().anyMatch(t->key.equals(t.signal)))
                 throw new IllegalStateException("Session risk or repeat signal");
             Position p=new Position();
             p.active=ticket;
             p.stop=ticket.plan().stop();
             p.submitted=now;
             p.signal=key;
-            positions.put(etf,p);
+            if(addon) {
+                var base=positions.get(etf);
+                p.parentGroup=base.active.group();
+                base.addedSetups.add(addonSetup(key,ticket.plan().symbol()));
+                positions.put(addonKey(ticket),p);
+            } else positions.put(etf,p);
+            return p;
+        }
+
+        void release(Position p,boolean unfilled) {
+            if(!positions.remove(p.parentGroup==null?root(p.active):addonKey(p.active),p))
+                throw new IllegalStateException("Unknown position");
+            if(unfilled && p.parentGroup!=null) {
+                var base=positions.get(root(p.active));
+                if(base!=null && base.active.group().equals(p.parentGroup))
+                    base.addedSetups.remove(addonSetup(p.signal,p.active.plan().symbol()));
+            }
         }
 
         void finish(Position p,BigDecimal exit,long now,String reason) {
-            if(!positions.remove(root(p.active),p)) throw new IllegalStateException("Unknown position");
+            release(p,exit==null);
             if(exit==null) return;
             var trade=new Trade(p.active,p.signal,p.opened,now,p.fill,exit,reason,exit.subtract(p.fill).movePointRight(2));
             trades.add(trade);
@@ -206,8 +262,12 @@ final class OptionLedger implements AutoCloseable {
                 var node=mapper.readTree(path.toFile());
                 if(!node.has("positions")) throw new IOException("Reconcile legacy single-position journal first");
                 current=mapper.readValue(path.toFile(),State.class);
-                for(var e:current.positions.entrySet())
-                    if(!root(e.getValue().active).equals(e.getKey())) throw new IOException("Journal identity mismatch");
+                for(var e:current.positions.entrySet()) {
+                    var p=e.getValue();
+                    boolean addon=p.parentGroup!=null && "PAPER".equals(current.mode);
+                    if(!e.getKey().equals(addon?State.addonKey(p.active):root(p.active))
+                            || (p.parentGroup!=null && !addon)) throw new IOException("Journal identity mismatch");
+                }
             }
             if(!day.toString().equals(current.date)) {
                 if(!current.positions.isEmpty()) throw new IllegalStateException("Prior session requires reconciliation");

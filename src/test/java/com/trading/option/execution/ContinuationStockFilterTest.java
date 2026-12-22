@@ -77,6 +77,62 @@ class ContinuationStockFilterTest {
         }
     }
 
+    private static List<Candle> reversalSession(int side,int turn,int minutes,boolean interrupted) {
+        var bars=trend(-side,0);
+        var price=bars.get(bars.size()-1).close();
+        for(int i=0;i<minutes;i++) {
+            int change=i<turn?-30:interrupted && i>=90 && i<110?-150:50;
+            var close=price.add(BigDecimal.valueOf((long)side*change,2));
+            bars.add(new Candle("SPY",OPEN.plusSeconds(i*60L),price,
+                    price.max(close).add(new BigDecimal("0.01")),price.min(close).subtract(new BigDecimal("0.01")),close,100));
+            price=close;
+        }
+        return bars;
+    }
+
+    @Test void sustainedSupertrendCanEstablishAfterRedOpeningButMustEstablishBeforeDeadline() {
+        var cfg=new OptionLimits(Map.of("continuation-method","sustained-st","continuation-st-slope","false")::get);
+        for(int side:List.of(1,-1)) {
+            var early=reversalSession(side,3,120,false);
+            assertFalse(check(early,BarResampler.resample(early,15),OptionLimits.DEFAULT,side).accepted());
+            var result=check(early,BarResampler.resample(early,15),cfg,side);
+            assertTrue(result.accepted(),result.toString());
+            assertTrue(result.agreeing().contains(3)||result.agreeing().contains(5));
+            var late=reversalSession(side,20,120,false);
+            var lateResult=check(late,BarResampler.resample(late,15),cfg,side);
+            assertFalse(lateResult.accepted());
+            assertTrue(lateResult.reason().contains("opening deadline"),lateResult.toString());
+        }
+    }
+
+    @Test void sustainedAnchorCannotRequalifyAfterOppositeFlipAndNeedsAnAlignedMajority() {
+        var cfg=new OptionLimits(Map.of("continuation-method","sustained-st","continuation-st-slope","false")::get);
+        for(int side:List.of(1,-1)) {
+            var bars=reversalSession(side,3,240,true);
+            var before=bars.subList(0,1200+90);
+            assertTrue(check(before,BarResampler.resample(before,15),cfg,side).accepted());
+            var result=check(bars,BarResampler.resample(bars,15),cfg,side);
+            assertFalse(result.accepted());
+            assertFalse(result.agreeing().contains(3));
+            assertFalse(result.agreeing().contains(5));
+            assertFalse(check(before,List.of(),cfg,side).accepted());
+        }
+    }
+
+    @Test void swingStructureUsesOnlyConfirmedIncreasingOrDecreasingPivots() {
+        int[] prices={100,102,105,103,101,104,108,106,104,106,107};
+        for(int side:List.of(1,-1)) {
+            var bars=new ArrayList<Candle>();
+            for(int i=0;i<prices.length;i++) {
+                var price=BigDecimal.valueOf(side>0?prices[i]:200-prices[i]);
+                bars.add(new Candle("SPY",OPEN.plusSeconds(i*300L),price,price.add(BigDecimal.ONE),price.subtract(BigDecimal.ONE),price,100));
+            }
+            assertFalse(ContinuationStockFilter.swingStructure(bars.subList(0,9),2,30,side));
+            assertTrue(ContinuationStockFilter.swingStructure(bars,2,30,side));
+            assertFalse(ContinuationStockFilter.swingStructure(bars,2,30,-side));
+        }
+    }
+
     @Test void continuationAdxOverrideDoesNotDisableOtherSetupsOrTheOtherSide() {
         var limits=new OptionLimits(Map.of("put-continuation-stock-gate","true",
                 "put-continuation-min-stock-adx","0")::get);

@@ -16,9 +16,10 @@ final class PaperOptionBroker extends OptionBroker {
         this.state=state;
         if("PAPER".equals(state.mode) && !rules.limits().paperGuardrails) state.enableResearch(this);
     }
+    @Override boolean supportsIndependentAddons() { return true; }
     private OptionLedger.Position slot(Ticket t) {
-        var p=state.positions.get(OptionLedger.root(t));
-        if(!t.equals(p.active)) throw new IllegalStateException("Wrong paper ticket");
+        var p=state.position(t);
+        if(p==null || !t.equals(p.active)) throw new IllegalStateException("Wrong paper ticket");
         return p;
     }
     private void working(Ticket t,String id,String role,BigDecimal price) {
@@ -30,8 +31,8 @@ final class PaperOptionBroker extends OptionBroker {
         slot(t).simulated.put(id,new Detail(id,"FILLED",leg.price(),BigDecimal.ONE,leg.role(),price));
     }
     @Override void checkExposure(OptionContract contract) {
-        var p=state.positions.get(contract.underlying());
-        if(p!=null && held(p.active)!=0) throw new IllegalStateException("Paper exposure");
+        if(state.positions.values().stream().anyMatch(p->OptionLedger.root(p.active).equals(contract.underlying()) && held(p.active)!=0))
+            throw new IllegalStateException("Paper exposure");
     }
     @Override void place(Ticket t) {
         working(t,t.entry(),"MASTER",t.plan().limit());
@@ -114,6 +115,10 @@ final class PaperOptionBroker extends OptionBroker {
             boolean newFill=entry.working();
             if(newFill) {
                 if(state.entriesPaused || !state.limits().contract(t.plan().symbol()).enabled()) return;
+                if(p.parentGroup!=null) {
+                    var base=state.addonParent(p);
+                    if(base==null || held(base.active)!=1) return;
+                }
                 if(ts!=p.submitted/60*60 || c.low().compareTo(entry.price())>0) return;
                 fill(t,t.entry(),entry.price());
             }

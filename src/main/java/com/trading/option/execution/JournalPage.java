@@ -44,6 +44,9 @@ final class JournalPage {
     static String decorate(String html,String mode,JournalSettings.View view,NotificationControl.View notifView,String nonce) throws IOException {
         String nav="<nav><strong>Options desk</strong><a href='?report=live'>Live report</a>"
                 +(mode.equals("LIVE")?"":"<a href='?report=active'>"+escape(mode)+" report</a>")
+                +"<a href='http://127.0.0.1:8765/playbook' target='_blank' rel='noopener noreferrer'>Playbook</a>"
+                +"<a href='http://127.0.0.1:8765/' target='_blank' rel='noopener noreferrer'>Chart</a>"
+                +"<a href='http://127.0.0.1:8765/?mode=replay' target='_blank' rel='noopener noreferrer'>Candle replay</a>"
                 +"<button type='button' id='refresh'>Refresh</button></nav>";
         String editor="";
         if(view!=null) {
