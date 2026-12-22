@@ -354,7 +354,7 @@ abstract class OptionEngine {
         for(var trade:state.trades) {
             if(!signal.symbol().equals(trade.ticket().plan().symbol())
                     || signal.flip().getEpochSecond()>trade.closed()) continue;
-            if("stop".equals(trade.reason())) return false;
+            if("stop".equals(trade.reason()) && !newReversalAfterStop(state,signal,trade)) return false;
             if("stock stop".equals(trade.reason())) {
                 // Only an independent Reversal bar wholly after the confirmed exit can reuse the flip.
                 if(!trade.signal().startsWith(signal.symbol()+"-fresh-")
@@ -366,6 +366,24 @@ abstract class OptionEngine {
                 || !state.alerted.contains(signal.symbol()+"-reversal-"+signal.flip());
     }
 
+    private static boolean newReversalAfterStop(OptionLedger.State state,OptionSignals.Signal signal,OptionLedger.Trade prior) {
+        // Reversal must use a fresh, independently confirmed pullback after exit.
+        return state.limits().contract(signal.symbol()).reversalReentryAfterStop
+                && signal.key().startsWith(signal.symbol()+"-reversal-")
+                && signal.reversalPullback()!=null && signal.reversalPullback().getEpochSecond()>prior.closed();
+    }
+
+    static OptionSignals.Signal reversalAfterStop(OptionLedger.State state,OptionSignals.Signal signal) {
+        if(!state.limits().contract(signal.symbol()).reversalReentryAfterStop
+                || !signal.key().startsWith(signal.symbol()+"-reversal-")) return signal;
+        var prior=state.trades.stream().filter(t->t.ticket().plan().symbol().equals(signal.symbol())
+                        && "stop".equals(t.reason()) && signal.flip().getEpochSecond()<=t.closed())
+                .max(Comparator.comparingLong(OptionLedger.Trade::closed)).orElse(null);
+        if(prior==null || !newReversalAfterStop(state,signal,prior)) return signal;
+        return new OptionSignals.Signal(signal.symbol(),signal.key()+"-after-stop-"+prior.closed(),
+                signal.premium(),signal.volume(),signal.bar(),signal.flip(),signal.reversalPullback());
+    }
+
     static OptionSignals.Signal reentry(OptionLedger.State state,OptionSignals.Signal signal,
                                          StockContext context,int side) {
         boolean reversal=signal.key().contains("-reversal-");
@@ -374,7 +392,7 @@ abstract class OptionEngine {
         if(event==0 || state.trades.stream().noneMatch(t->t.signal().equals(signal.key()) && t.closed()<event))
             return signal;
         return new OptionSignals.Signal(signal.symbol(),signal.key()+"-st-"+event,signal.premium(),
-                signal.volume(),signal.bar(),signal.flip());
+                signal.volume(),signal.bar(),signal.flip(),signal.reversalPullback());
     }
 
     boolean includeSetup(OptionSignals.Signal signal) { return true; }
@@ -414,6 +432,7 @@ abstract class OptionEngine {
                     if(wick==null && limits.stockTrend && trend(etf,last).direction()!=direction){
                         diagnostics.put(label,"M15 trend");continue;
                     }
+                    var stockCrossover=limits.stockM1CrossoverConfirmation?StockContext.m1Crossover(stock,limits,direction):null;
                     var reasons=new LinkedHashMap<String,Integer>();
                     java.util.function.Consumer<String> reject=reason->reasons.merge(reason,1,Integer::sum);
                     var nearby=com.trading.option.OptionContract.nearby(symbols(etf,expiry),etf,expiry,type,spot,limits.depth);
@@ -437,7 +456,7 @@ abstract class OptionEngine {
                         try {
                             var bars=completed(raw,last,61);
                             signal=OptionSignals.evaluate(symbol,bars,wick,ema20Entry,limits,
-                                    limits.levels && context(stock,limits).rejected(direction,last.getEpochSecond()),reject);
+                                    limits.levels && context(stock,limits).rejected(direction,last.getEpochSecond()),stockCrossover,reject);
                             if(signal==null || !includeSetup(signal)) continue;
                             if(limits.continuationStockGate && signal.key().startsWith(symbol+"-continuation-")) {
                                 var result=continuationCheck(stock,limits,direction);
@@ -455,6 +474,7 @@ abstract class OptionEngine {
                             state.gaps++;
                             continue;
                         }
+                        signal=reversalAfterStop(state,signal);
                         if (!eligibleFlip(state,signal) || !OptionPlan.validPremium(signal.premium(),unrestricted(),limits)) {reject.accept("Flip or premium");continue;}
                         if (limits.requireNewFlipAfterLoss && !EntryGuardrails.canReenter(state.trades,signal)) {reject.accept("New flip required");continue;}
                         int minAdx=limits.adxFor(signal.key(),symbol);

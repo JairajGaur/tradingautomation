@@ -133,6 +133,23 @@ class ContinuationStockFilterTest {
         }
     }
 
+    @Test void stockM1ConfirmationNeedsEarlierCrossAlignedPriceAndConfirmedSwings() {
+        int[] swings={100,102,105,103,101,104,108,106,104,106,107,109,111,113,115,117,119,121};
+        var limits=OptionLimits.DEFAULT;
+        for(int side:List.of(1,-1)) {
+            var bars=new ArrayList<Candle>();
+            for(int i=0;i<25+swings.length;i++) {
+                int base=i<25?130-i:swings[i-25];
+                var price=BigDecimal.valueOf(side>0?base:250-base);
+                bars.add(new Candle("SPY",OPEN.plusSeconds(i*60L),price,price.add(BigDecimal.ONE),price.subtract(BigDecimal.ONE),price,100));
+            }
+            assertNotNull(StockContext.m1Crossover(bars,limits,side));
+            assertNull(StockContext.m1Crossover(bars,limits,-side));
+            bars.remove(bars.size()-4);
+            assertNull(StockContext.m1Crossover(bars,limits,side));
+        }
+    }
+
     @Test void continuationAdxOverrideDoesNotDisableOtherSetupsOrTheOtherSide() {
         var limits=new OptionLimits(Map.of("put-continuation-stock-gate","true",
                 "put-continuation-min-stock-adx","0")::get);

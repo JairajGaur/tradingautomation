@@ -23,6 +23,11 @@ final class DirectionRules {
             Map.entry("option-strong-confirmation","false"),Map.entry("option-min-body-pct","0"),
             Map.entry("option-flip-stop","false"),Map.entry("option-max-initial-risk-pct","0"),
             Map.entry("paper-fresh-addons","false"),
+            Map.entry("reversal-reentry-after-stop","false"),
+            Map.entry("reversal-intraday-wick-pullback","false"),Map.entry("reversal-intraday-start","09:45"),
+            Map.entry("fresh-cross-separation-minutes","3"),Map.entry("reversal-cross-separation-minutes","5"),
+            Map.entry("stock-m1-crossover-confirmation","false"),Map.entry("stock-m1-reversal-no-retest","false"),
+            Map.entry("stock-m1-swing-width","2"),Map.entry("stock-m1-swing-lookback","30"),
             Map.entry("continuation-min-agree","0"),Map.entry("continuation-st-period","7"),
             Map.entry("continuation-st-factor","2"),Map.entry("continuation-st-slope","true"),
             Map.entry("continuation-max-pullback-pct","30"),Map.entry("continuation-min-stock-adx","-1"));

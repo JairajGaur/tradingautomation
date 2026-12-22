@@ -2,6 +2,7 @@ package com.trading.option.execution;
 
 import com.trading.alert.OrbBacktester;
 import com.trading.alert.OrbSupport;
+import com.trading.indicator.EmaCalculator;
 import com.trading.indicator.SupertrendCalculator;
 import com.trading.model.Candle;
 import java.math.BigDecimal;
@@ -17,6 +18,31 @@ final class StockContext {
         String keyFor(int direction) { return side==direction ? key() : null; }
     }
     static final Opening INSIDE=new Opening(0,null,null,null);
+
+    static Instant m1Crossover(List<Candle> stock,OptionLimits limits,int side) {
+        if(stock.size()<Math.max(20,limits.stockM1SwingLookback)) return null;
+        int n=stock.size();
+        for(int i=n-limits.stockM1SwingLookback;i<n;i++) {
+            if(stock.get(i).volume()<=0 || i>n-limits.stockM1SwingLookback
+                    && !stock.get(i).timestamp().equals(stock.get(i-1).timestamp().plusSeconds(60))) return null;
+        }
+        BigDecimal fast=stock.get(0).close(),slow=fast;
+        int crossover=0;
+        Instant crossedAt=null;
+        for(int i=1;i<n;i++) {
+            var close=stock.get(i).close();int previous=fast.compareTo(slow);
+            fast=EmaCalculator.update(close,fast,9);
+            slow=EmaCalculator.update(close,slow,20);
+            int current=fast.compareTo(slow);
+            if(current!=0 && previous!=current && i>=19) {
+                crossover=current;
+                crossedAt=stock.get(i).timestamp();
+            }
+        }
+        var latest=stock.get(n-1);
+        return crossover==side && fast.compareTo(slow)==side && latest.close().compareTo(slow)==side
+                && ContinuationStockFilter.swingStructure(stock,limits.stockM1SwingWidth,limits.stockM1SwingLookback,side)?crossedAt:null;
+    }
 
     // Keep the 09:30 anchor even for a range spanning an hour boundary.
     static Candle aggregate(List<Candle> bars) {

@@ -60,6 +60,39 @@ class SetupEvaluatorTest {
         assertEquals("none", classify(16, 2));
     }
 
+    @Test void intradayWickReversalUsesRecentFlipAndActualPullback() {
+        int pullback=LAST-3;
+        bars.set(pullback,new Candle("OPT",bars.get(pullback).timestamp(),TWO,TWO,ONE,TWO,1));
+        bars.set(LAST,new Candle("OPT",bars.get(LAST).timestamp(),TWO,TEN,TWO,TEN,1));
+        assertEquals("continuation",classify(6,6));
+        var match=SetupEvaluator.match(false,bars,ema,LAST-6,LAST-6,true);
+        assertEquals("reversal",match.setup());
+        assertEquals(pullback,match.reversalPullbackIndex());
+        assertEquals("continuation",SetupEvaluator.match(false,bars,ema,LAST-16,LAST-16,true).setup());
+        assertEquals("continuation",SetupEvaluator.match(false,bars,ema,LAST-10,LAST-16,true).setup());
+        bars.set(pullback,new Candle("OPT",bars.get(pullback).timestamp(),TWO,TWO,TWO,TWO,1));
+        assertEquals("none",SetupEvaluator.match(false,bars,ema,LAST-6,LAST-6,true).setup());
+    }
+
+    @Test void crossoverLimitsAndStockConfirmedBreakoutAreIndependent() {
+        var five=new SetupEvaluator.Timing(5,5,false,false,false);
+        assertEquals("none",classify(3,8));
+        assertEquals("fresh",SetupEvaluator.match(false,bars,ema,LAST-3,LAST-8,false,five).setup());
+        ema[LAST-2]=TWO;
+        assertEquals("none",SetupEvaluator.match(false,bars,ema,LAST-7,LAST-14,false,five).setup());
+        var seven=new SetupEvaluator.Timing(5,7,false,false,false);
+        assertEquals("reversal",SetupEvaluator.match(false,bars,ema,LAST-7,LAST-14,false,seven).setup());
+        ema[LAST-2]=ONE;
+        bars.set(LAST,new Candle("OPT",bars.get(LAST).timestamp(),TWO,TEN,TWO,TEN,1));
+        var stockTimingOnly=new SetupEvaluator.Timing(5,5,true,true,false);
+        assertEquals("none",SetupEvaluator.match(false,bars,ema,LAST-5,LAST-20,false,stockTimingOnly).setup());
+        var stockBreakout=new SetupEvaluator.Timing(5,5,true,true,true);
+        var match=SetupEvaluator.match(false,bars,ema,LAST-5,LAST-20,false,stockBreakout);
+        assertEquals("reversal",match.setup());
+        assertEquals(-1,match.reversalPullbackIndex());
+        assertEquals("none",SetupEvaluator.match(false,bars,ema,LAST-16,LAST-20,false,stockBreakout).setup());
+    }
+
     @Test void rejectionIncludesExactWickRatioAndRequiresBreakBelowLow() {
         // Open 8, close 7, high 10 and low 6 give exactly 2x body and half the range.
         assertTrue(rejection(5, 10));

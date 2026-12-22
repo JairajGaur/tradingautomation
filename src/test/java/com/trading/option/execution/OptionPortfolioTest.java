@@ -603,6 +603,38 @@ class OptionPortfolioTest {
         }
     }
 
+    @Test void independentReversalCanReenterAfterStopWithNewPullbackWhenEnabled() {
+        var state=new OptionLedger.State();
+        var plan=OptionExecutionTest.plan();
+        var ticket=OptionBroker.Ticket.newTicket(plan);
+        var flip=Instant.ofEpochSecond(60);
+        var original=plan.symbol()+"-reversal-"+flip;
+        state.trades.add(new OptionLedger.Trade(ticket,original,100,200,BigDecimal.ONE,
+                new BigDecimal("0.80"),"stop",BigDecimal.valueOf(-20)));
+        var newSignal=new OptionSignals.Signal(plan.symbol(),original,BigDecimal.ONE,500,Instant.ofEpochSecond(360),flip);
+        var oldPullback=new OptionSignals.Signal(plan.symbol(),original,BigDecimal.ONE,500,Instant.ofEpochSecond(300),flip);
+        assertFalse(OptionEngine.eligibleFlip(state,newSignal));
+        assertEquals(original,OptionEngine.reversalAfterStop(state,newSignal).key());
+        state.configure(OptionEngine.Rules.from(Map.of("call-reversal-reentry-after-stop","true")::get),LocalTime.of(16,0));
+        assertFalse(OptionEngine.eligibleFlip(state,oldPullback));
+        assertTrue(OptionEngine.eligibleFlip(state,newSignal));
+        var reentry=OptionEngine.reversalAfterStop(state,newSignal);
+        assertEquals(original+"-after-stop-200",reentry.key());
+        assertTrue(EntryGuardrails.canReenter(state.trades,reentry));
+        var wickBeforeStop=new OptionSignals.Signal(plan.symbol(),original,BigDecimal.ONE,500,newSignal.bar(),flip,Instant.ofEpochSecond(180));
+        assertFalse(OptionEngine.eligibleFlip(state,wickBeforeStop));
+        for(var setup:List.of("fresh","continuation")) {
+            var other=new OptionSignals.Signal(plan.symbol(),plan.symbol()+"-"+setup+"-"+flip,BigDecimal.ONE,500,newSignal.bar(),flip);
+            assertFalse(OptionEngine.eligibleFlip(state,other));
+        }
+        // A breakeven stop follows the same rule. Reusing the signal key for the
+        // next qualifying candle would collide with the prior closed ticket.
+        state.trades.add(new OptionLedger.Trade(OptionBroker.Ticket.newTicket(plan),reentry.key(),360,420,BigDecimal.ONE,BigDecimal.ONE,"stop",BigDecimal.ZERO));
+        var later=new OptionSignals.Signal(plan.symbol(),original,BigDecimal.ONE,500,Instant.ofEpochSecond(600),flip);
+        assertTrue(OptionEngine.eligibleFlip(state,later));
+        assertEquals(original+"-after-stop-420",OptionEngine.reversalAfterStop(state,later).key());
+    }
+
     @Test void strongConfirmationAndFlipStopRespectWickAndRiskCap() {
         var plan=OptionExecutionTest.plan();
         var strong=new Candle(plan.symbol(),start,new BigDecimal("1.00"),new BigDecimal("1.35"),new BigDecimal("0.98"),new BigDecimal("1.20"),100);

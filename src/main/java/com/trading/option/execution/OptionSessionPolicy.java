@@ -55,6 +55,15 @@ final class OptionSessionPolicy {
             result.put(side+"OptionFlipStop",String.valueOf(profile.optionFlipStop));
             result.put(side+"OptionMaxInitialRiskPct",profile.optionMaxInitialRisk.movePointRight(2).toPlainString());
             result.put(side+"PaperFreshAddons",String.valueOf(profile.paperFreshAddons));
+            result.put(side+"ReversalReentryAfterStop",String.valueOf(profile.reversalReentryAfterStop));
+            result.put(side+"ReversalIntradayWickPullback",String.valueOf(profile.reversalIntradayWickPullback));
+            result.put(side+"ReversalIntradayStart",profile.reversalIntradayStart.toString());
+            result.put(side+"FreshCrossSeparationMinutes",String.valueOf(profile.freshCrossSeparationMinutes));
+            result.put(side+"ReversalCrossSeparationMinutes",String.valueOf(profile.reversalCrossSeparationMinutes));
+            result.put(side+"StockM1CrossoverConfirmation",String.valueOf(profile.stockM1CrossoverConfirmation));
+            result.put(side+"StockM1ReversalNoRetest",String.valueOf(profile.stockM1ReversalNoRetest));
+            result.put(side+"StockM1SwingWidth",String.valueOf(profile.stockM1SwingWidth));
+            result.put(side+"StockM1SwingLookback",String.valueOf(profile.stockM1SwingLookback));
             result.put(side+"ContinuationFrames",profile.continuationFrames.toString());
             result.put(side+"ContinuationMinAgree",String.valueOf(profile.continuationAgreement));
             result.put(side+"ContinuationAdx",String.valueOf(profile.continuationAdx));

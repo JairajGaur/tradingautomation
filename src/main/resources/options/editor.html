@@ -110,6 +110,10 @@ const groups=[
  ['setups','Enabled option setups']],
  ['Stock indicators',
  ['stock-ema','M1 EMA600 direction'],['stock-break','M15 break and M5 confirmation','Requires EMA600 direction.'],['stock-trend','M15 EMA9/20 direction'],
+ ['stock-m1-crossover-confirmation','M1 EMA9/20 and swing confirmation alternative','An earlier stock EMA cross with aligned price and confirmed swing structure can substitute for option crossover timing.'],
+ ['stock-m1-reversal-no-retest','Allow stock-confirmed Reversal without option EMA20 retest','Requires a new option ST flip and strong close above the preceding high.'],
+ ['stock-m1-swing-width','M1 swing confirmation bars','Completed bars on either side of the stock pivot.'],
+ ['stock-m1-swing-lookback','M1 swing lookback (bars)','Recent completed M1 stock bars used for higher or lower swing highs and lows.'],
  ['min-stock-adx','Minimum stock M5 ADX (14)','Range 0–100. 0 disables.']],
  ['Stock Supertrend · 7/3',
  ['st-levels','Check stock levels before entry','Wait for source closes and M1 confirmation on continuations.'],
@@ -161,9 +165,14 @@ const groups=[
  ['auto-distance','Apply gap limits to auto entries'],
  ['max-entry-gap-pct','Wait above gap (%)'],['skip-gap-pct','Skip above gap (%)']],
  ['Option entry filters',
+ ['fresh-cross-separation-minutes','Fresh option EMA crossover separation (min)','Maximum absolute time between the option ST flip and EMA9/20 crossover. Default 3.'],
+ ['reversal-cross-separation-minutes','Reversal option EMA crossover separation (min)','Also applies to the intraday wick Reversal. Default 5.'],
  ['option-strong-confirmation','Require strong option confirmation','Fresh and Reversal. Green close above the option ST flip high, with upper wick no larger than the body. A weak next candle waits for a qualifying follow-through.'],
  ['option-min-body-pct','Minimum green body (% of range)','0 means no additional body-size requirement.'],
  ['paper-fresh-addons','Paper add-ons after Fresh','One Reversal and one Continuation may add independently to an active same-direction Fresh trade. Broker add-ons require multi-ticket reconciliation.'],
+ ['reversal-reentry-after-stop','Allow new Reversal after option stop','Permit an independently qualifying same-flip Reversal when its confirmed EMA20 pullback candle starts after the prior stop. Existing Fresh and Continuation re-entry rules still apply.'],
+ ['reversal-intraday-wick-pullback','Allow intraday Reversal on an EMA wick retest','Recent option ST flip, nearby EMA crossover and a strong green breakout after an EMA20 low retest. Independent of the stock Continuation gate.'],
+ ['reversal-intraday-start','Intraday Reversal starts (Eastern)','Earliest option ST flip eligible for this additional Reversal pattern.'],
  ['require-new-flip-after-loss','Require new option flip after losing stop','Applies to Fresh, Continuation and Plain Option across strikes on the same underlying and side.']],
  ['Option data & volume',
  ['max-quote-age-ms','Quote age limit (ms)'],['min-active-bars','Active bars out of 15'],['min-volume-15m','15-bar volume'],
@@ -230,7 +239,7 @@ function build(side,source){
   }
   const row=document.createElement('label');row.className='setting-field';
   row.append(el('span',label));row.firstChild.className='field-caption';
-  const value=initial,flag=['stock-ema','stock-break','stock-trend','orb-gate','continuation-stock-gate','continuation-st-slope','continuation-price-structure','option-strong-confirmation','option-flip-stop','paper-fresh-addons','st-levels','st-exits','external-closures','paper-guardrails','fresh-stock-stop','auto-distance','require-new-flip-after-loss'].includes(key);
+  const value=initial,flag=['stock-ema','stock-break','stock-trend','stock-m1-crossover-confirmation','stock-m1-reversal-no-retest','orb-gate','continuation-stock-gate','continuation-st-slope','continuation-price-structure','option-strong-confirmation','option-flip-stop','paper-fresh-addons','reversal-reentry-after-stop','reversal-intraday-wick-pullback','st-levels','st-exits','external-closures','paper-guardrails','fresh-stock-stop','auto-distance','require-new-flip-after-loss'].includes(key);
   const choices={mode:descriptions,'entry-price':{default:'Use startup setting',close:'Signal close',ema:'Above slow EMA'},
    'continuation-method':{opening:'Opening candle and trend','sustained-st':'Sustained Supertrend'},
    'continuation-st-anchor':{either:'M3 or M5',m3:'M3',m5:'M5',both:'M3 and M5'}}[key]??null;
@@ -239,7 +248,7 @@ function build(side,source){
   if(choices)for(const [id,title] of Object.entries(choices))field.add(new Option(title,id));
   else
   if(flag){field.add(new Option('On','true'));field.add(new Option('Off','false'))}
-  else if(['entry-start','roll-time','entry-end','exit-time'].includes(key))field.type='time';
+  else if(['entry-start','roll-time','entry-end','exit-time','reversal-intraday-start'].includes(key))field.type='time';
   else if(!['st-frames','continuation-frames','symbols','next-day-eligible','setups','protection-steps'].includes(key)){
    field.type='number';field.min=key==='continuation-min-stock-adx'?'-1':'0';field.step=['min-reward-risk','initial-balance','daily-profit-goal','daily-max-drawdown','daily-loss-limit','min-premium','max-premium','min-relative-volume'].includes(key)||key.endsWith('-factor')||key.endsWith('-pct')?'0.01':'1';
   }else row.classList.add('wide');
@@ -248,6 +257,9 @@ function build(side,source){
   if(['continuation-max-pullback-pct','option-min-body-pct','option-max-initial-risk-pct'].includes(key))field.max='100';
   if(key==='continuation-swing-width'){field.min='1';field.max='5'}
   if(key==='continuation-swing-lookback'){field.min='5';field.max='100'}
+  if(key==='stock-m1-swing-width'){field.min='1';field.max='5'}
+  if(key==='stock-m1-swing-lookback'){field.min='5';field.max='100'}
+  if(['fresh-cross-separation-minutes','reversal-cross-separation-minutes'].includes(key))field.max='60';
   if(key==='continuation-establish-minutes'){field.min='1';field.max='60'}
   field.required=key!=='next-day-eligible';field.value=flag?value.toLowerCase():value;
   row.append(field);if(hint){const note=el('span',hint);note.className='field-hint';row.append(note)}
@@ -265,7 +277,8 @@ function build(side,source){
  if(prefix){panel.onchange=()=>sync(side);sync(side)}
 }
 function read(side){return Object.fromEntries(Object.entries(controls[side]).map(([k,c])=>[k,c.value()]))}
-const stockKeys=['stock-ema','stock-break','stock-trend','min-stock-adx','fresh-stock-stop','orb-gate','range-minutes','confirmation-minutes','st-levels','st-frames','min-reward-risk','st-exits','continuation-stock-gate','continuation-method','continuation-st-anchor','continuation-establish-minutes','continuation-frames','continuation-min-agree','continuation-price-structure','continuation-swing-width','continuation-swing-lookback','continuation-st-period','continuation-st-factor','continuation-st-slope','continuation-max-pullback-pct','continuation-min-stock-adx'];
+const legacyStockKeys=['stock-ema','stock-break','stock-trend'];
+const stockKeys=[...legacyStockKeys,'stock-m1-crossover-confirmation','stock-m1-reversal-no-retest','stock-m1-swing-width','stock-m1-swing-lookback','min-stock-adx','fresh-stock-stop','orb-gate','range-minutes','confirmation-minutes','st-levels','st-frames','min-reward-risk','st-exits','continuation-stock-gate','continuation-method','continuation-st-anchor','continuation-establish-minutes','continuation-frames','continuation-min-agree','continuation-price-structure','continuation-swing-width','continuation-swing-lookback','continuation-st-period','continuation-st-factor','continuation-st-slope','continuation-max-pullback-pct','continuation-min-stock-adx'];
 function sync(side){
  const c=controls[side],v=read(side),m=v.mode,noStock=['plain','option'].includes(m);
  const block=c.setups.node;
@@ -282,7 +295,7 @@ function sync(side){
  for(const key of stockKeys){
   const item=c[key];
   const field=item.field;
-  const required=m==='stock'&&key.startsWith('stock-');
+  const required=m==='stock'&&legacyStockKeys.includes(key);
   if(required && field.dataset.customDraft===undefined){
    field.dataset.customDraft=field.value;
    field.value='true';
@@ -294,11 +307,13 @@ function sync(side){
   const sustained=v['continuation-method']==='sustained-st';
   const inactiveMethodField=(['continuation-st-anchor','continuation-establish-minutes'].includes(key)&&!sustained)||(key==='continuation-max-pullback-pct'&&sustained);
   const inactiveSwing=['continuation-swing-width','continuation-swing-lookback'].includes(key)&&v['continuation-price-structure']!=='true';
-  field.disabled=noStock||m==='off'||(trendParameter&&v['continuation-stock-gate']!=='true')||inactiveMethodField||inactiveSwing||(['range-minutes','confirmation-minutes'].includes(key)&&v['orb-gate']!=='true')||key.startsWith('stock-')&&(m!=='custom'||key==='stock-break'&&v['stock-ema']==='false');
+  const inactiveM1=key.startsWith('stock-m1-')&&key!=='stock-m1-crossover-confirmation'&&v['stock-m1-crossover-confirmation']!=='true';
+  field.disabled=noStock||m==='off'||(trendParameter&&v['continuation-stock-gate']!=='true')||inactiveMethodField||inactiveSwing||inactiveM1||(['range-minutes','confirmation-minutes'].includes(key)&&v['orb-gate']!=='true')||legacyStockKeys.includes(key)&&(m!=='custom'||key==='stock-break'&&v['stock-ema']==='false');
 
  }
  c['option-min-body-pct'].field.disabled=m==='off'||v['option-strong-confirmation']!=='true';
  c['option-max-initial-risk-pct'].field.disabled=m==='off'||v['option-flip-stop']!=='true';
+ c['reversal-intraday-start'].field.disabled=m==='off'||v['reversal-intraday-wick-pullback']!=='true';
  // Hide groups that have no visible fields in the selected mode.
  for(const group of panels[side].querySelectorAll(':scope > fieldset')){
   group.hidden=Array.from(group.children).slice(1).every(item=>item.hidden);
@@ -314,7 +329,7 @@ function effective(side,key){
   const wick=panels[side].querySelector('input[value=wick]');
   return !wick?'—':wick.disabled?'Inactive':wick.checked?'On':'Off';
  }
- if(key.startsWith('stock-')&&m==='stock')return 'On';
+ if(legacyStockKeys.includes(key)&&m==='stock')return 'On';
  if(c[key].field?.disabled)return 'Inactive';
  if(key==='continuation-min-stock-adx')return c[key].value()==='-1'?'Inherit':c[key].value()==='0'?'Off':c[key].value();
  if(key==='continuation-min-agree'&&c[key].value()==='0')return 'Majority';

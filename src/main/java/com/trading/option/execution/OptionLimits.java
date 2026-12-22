@@ -9,7 +9,7 @@ import java.util.function.Function;
 final class OptionLimits {
     static final OptionLimits DEFAULT=new OptionLimits(k->null);
     final List<String> symbols,nextDay,setups;
-    final LocalTime start;
+    final LocalTime start,reversalIntradayStart;
     final boolean paperGuardrails,autoDistance,freshStockStop;
     final boolean rangeGate,levels,levelExits,reconcileExternal;
     final int rangeMinutes,confirmationMinutes;
@@ -18,7 +18,9 @@ final class OptionLimits {
     final int minStockAdx,continuationAdx,continuationAgreement,continuationStPeriod,continuationEstablishMinutes,
             continuationSwingWidth,continuationSwingLookback;
     final boolean continuationStockGate,continuationStSlope;
-    final boolean continuationPriceStructure,optionStrongConfirmation,optionFlipStop,paperFreshAddons;
+    final boolean continuationPriceStructure,optionStrongConfirmation,optionFlipStop,paperFreshAddons,reversalReentryAfterStop,reversalIntradayWickPullback;
+    final boolean stockM1CrossoverConfirmation,stockM1ReversalNoRetest;
+    final int freshCrossSeparationMinutes,reversalCrossSeparationMinutes,stockM1SwingWidth,stockM1SwingLookback;
     final BigDecimal optionMinBody,optionMaxInitialRisk;
     final BigDecimal continuationStFactor,continuationMaxPullback;
     final List<Integer> continuationFrames;
@@ -117,6 +119,18 @@ final class OptionLimits {
         optionFlipStop=config.flag("option-flip-stop","false");
         optionMaxInitialRisk=config.decimal("option-max-initial-risk-pct","0").movePointLeft(2);
         paperFreshAddons=config.flag("paper-fresh-addons","false");
+        reversalReentryAfterStop=config.flag("reversal-reentry-after-stop","false");
+        reversalIntradayWickPullback=config.flag("reversal-intraday-wick-pullback","false");
+        reversalIntradayStart=LocalTime.parse(config.get("reversal-intraday-start","09:45"));
+        freshCrossSeparationMinutes=config.number("fresh-cross-separation-minutes",3,0,60);
+        reversalCrossSeparationMinutes=config.number("reversal-cross-separation-minutes",5,0,60);
+        stockM1CrossoverConfirmation=config.flag("stock-m1-crossover-confirmation","false") && stockFilters;
+        stockM1ReversalNoRetest=config.flag("stock-m1-reversal-no-retest","false") && stockM1CrossoverConfirmation;
+        stockM1SwingWidth=config.number("stock-m1-swing-width",2,1,5);
+        stockM1SwingLookback=config.number("stock-m1-swing-lookback",30,stockM1SwingWidth*4+1,100);
+        if(reversalIntradayStart.isBefore(LocalTime.of(9,30)) || !reversalIntradayStart.isBefore(LocalTime.of(16,0))
+                || reversalIntradayStart.getSecond()!=0 || reversalIntradayStart.getNano()!=0)
+            throw new IllegalArgumentException("Invalid intraday Reversal start");
         if(optionMinBody.compareTo(BigDecimal.ONE)>0 || optionMaxInitialRisk.compareTo(BigDecimal.ONE)>0)
             throw new IllegalArgumentException("Invalid option confirmation or initial risk percentage");
         if(!Set.of("opening","sustained-st").contains(continuationMethod)

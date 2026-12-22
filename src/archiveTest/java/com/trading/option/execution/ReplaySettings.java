@@ -107,6 +107,15 @@ final class ReplaySettings {
                     values.put(prefix+"option-flip-stop",String.valueOf(custom));
                     values.put(prefix+"option-max-initial-risk-pct",custom?"20":"0");
                     values.put(prefix+"paper-fresh-addons",String.valueOf(custom));
+                    values.put(prefix+"reversal-reentry-after-stop",env.getProperty("ARCHIVE_PAPER_REVERSAL_REENTRY","false"));
+                    values.put(prefix+"reversal-intraday-wick-pullback",env.getProperty("ARCHIVE_PAPER_INTRADAY_REVERSAL","false"));
+                    values.put(prefix+"reversal-intraday-start",env.getProperty("ARCHIVE_PAPER_INTRADAY_REVERSAL_START","09:45"));
+                    values.put(prefix+"fresh-cross-separation-minutes",env.getProperty("ARCHIVE_PAPER_FRESH_CROSS_MINUTES","3"));
+                    values.put(prefix+"reversal-cross-separation-minutes",env.getProperty("ARCHIVE_PAPER_REVERSAL_CROSS_MINUTES","5"));
+                    values.put(prefix+"stock-m1-crossover-confirmation",env.getProperty("ARCHIVE_PAPER_STOCK_M1_CONFIRMATION","false"));
+                    values.put(prefix+"stock-m1-reversal-no-retest",env.getProperty("ARCHIVE_PAPER_STOCK_M1_NO_RETEST","false"));
+                    values.put(prefix+"stock-m1-swing-width","2");
+                    values.put(prefix+"stock-m1-swing-lookback","30");
                     values.put(prefix+"target-pct","50");
                     values.put(prefix+"protection-steps","20/0,30/10,40/20");
                 }

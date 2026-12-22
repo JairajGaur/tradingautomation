@@ -21,17 +21,33 @@ final class SetupEvaluator {
     }
 
     static String classify(boolean wick, List<Candle> bars, BigDecimal[] ema20, int flip, int cross) {
-        if (wick) return "wick";
+        return match(wick,bars,ema20,flip,cross,false).setup();
+    }
+
+    record Match(String setup,int reversalPullbackIndex) {}
+    record Timing(int freshMinutes,int reversalMinutes,boolean stockFreshTiming,boolean stockReversalTiming,
+                  boolean stockReversalBreakout) {}
+
+    static Match match(boolean wick, List<Candle> bars, BigDecimal[] ema20, int flip, int cross,
+                       boolean intradayWickReversal) {
+        return match(wick,bars,ema20,flip,cross,intradayWickReversal,new Timing(3,5,false,false,false));
+    }
+
+    static Match match(boolean wick,List<Candle> bars,BigDecimal[] ema20,int flip,int cross,
+                       boolean intradayWickReversal,Timing timing) {
+        if (wick) return new Match("wick",-1);
         int n = bars.size() - 1;
         var current = bars.get(n);
         long flipTime = bars.get(flip).timestamp().getEpochSecond();
         long age = current.timestamp().getEpochSecond() - flipTime;
         long separation = Math.abs(bars.get(cross).timestamp().getEpochSecond() - flipTime);
+        boolean freshTiming=separation<=timing.freshMinutes()*60L || timing.stockFreshTiming();
+        boolean reversalTiming=separation<=timing.reversalMinutes()*60L || timing.stockReversalTiming();
 
         // Reversal takes precedence when both timing windows match.
-        if (age > 0 && age <= 900 && separation <= 300
-                && bars.get(n - 2).close().compareTo(ema20[n - 2]) <= 0) return "reversal";
-        if (age > 0 && age <= 180 && separation <= 180) return "fresh";
+        if (age > 0 && age <= 900 && reversalTiming
+                && bars.get(n - 2).close().compareTo(ema20[n - 2]) <= 0) return new Match("reversal",n-2);
+        if (age > 0 && age <= 180 && freshTiming) return new Match("fresh",-1);
 
         if (age >= 300 && current.close().compareTo(bars.get(n - 1).high()) > 0) {
             // Only offsets 2 through 5, at or after both the flip and the crossover.
@@ -39,9 +55,17 @@ final class SetupEvaluator {
             for (int i = n - 2; i >= first; i--) {
                 var pullback = bars.get(i);
                 if (pullback.low().compareTo(ema20[i]) <= 0
-                        && current.close().compareTo(pullback.high()) > 0) return "continuation";
+                        && current.close().compareTo(pullback.high()) > 0) {
+                    // A recent option flip and EMA cross with a confirmed retest
+                    // can form an independent intraday Reversal.
+                    if(age<=900 && (intradayWickReversal && reversalTiming || timing.stockReversalBreakout()))
+                        return new Match("reversal",i);
+                    return new Match("continuation",-1);
+                }
             }
         }
-        return "none";
+        if(age>180 && age<=900 && timing.stockReversalBreakout()
+                && current.close().compareTo(bars.get(n-1).high())>0) return new Match("reversal",-1);
+        return new Match("none",-1);
     }
 }

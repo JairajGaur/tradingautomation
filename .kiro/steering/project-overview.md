@@ -194,6 +194,37 @@ protection using the existing Supertrend and profit-lock steps. Independent pape
 add-ons may open one Reversal and one Continuation on an active same-side Fresh
 position, each with its own ticket and stop. The broker capability remains off
 until aggregate same-contract holdings and independent brackets can be reconciled.
+The optional directional `reversal-reentry-after-stop` rule permits a newly
+qualifying Reversal on the same option ST flip following an option stop. Its
+actual confirmed EMA20 pullback candle must begin after the recorded exit. A new
+signal key identifies the preceding stop, preventing duplicate entries while
+allowing a genuinely new setup. Fresh and Continuation keep their existing
+re-entry rules. The option defaults off for inherited journals and the archive
+comparison can test it with `ARCHIVE_PAPER_REVERSAL_REENTRY=true`.
+The optional directional `reversal-intraday-wick-pullback` rule recognizes a
+recent option ST flip starting at or after a configurable Eastern time (09:45
+by default), with reversal EMA crossover separation no greater than five minutes
+and flip age five to fifteen minutes. A low touching EMA20 after both events
+followed by a strong green close above the retest and preceding highs can qualify
+as Reversal. The stock Continuation deadline and swing vote do not apply to
+Reversal. All other option entry, stock ADX, initial stop and portfolio checks
+remain applicable. Use `ARCHIVE_PAPER_INTRADAY_REVERSAL=true` to test the variant.
+Fresh and Reversal option EMA crossover separations are independently configurable
+per CALL/PUT direction (`fresh-cross-separation-minutes`, default 3, and
+`reversal-cross-separation-minutes`, default 5). The flip-age windows stay 1–3
+minutes for Fresh and 1–15 for Reversal. An optional stock M1 EMA9/20 crossover
+confirmation supports either setup when the observed stock EMA crossover occurs
+at or before the option ST flip and stays
+aligned, price remains on the correct side of EMA20 and confirmed M1 swing highs
+and lows advance for CALL or decline for PUT. The separate stock-confirmed
+Reversal breakout toggle also permits a strong option breakout above the
+preceding high after the Fresh window, within the Reversal flip-age window,
+without an option EMA20 retest. Ticket re-entry after a same-flip stop still
+requires a new actual option pullback or a subsequent ST flip. These options are
+directional, default off and use the existing option ST/EMA/volume, stop and risk
+checks. Archive comparison overrides specify `ARCHIVE_PAPER_FRESH_CROSS_MINUTES`,
+`ARCHIVE_PAPER_REVERSAL_CROSS_MINUTES`, `ARCHIVE_PAPER_STOCK_M1_CONFIRMATION` and
+`ARCHIVE_PAPER_STOCK_M1_NO_RETEST`.
 
 For archived comparison set ARCHIVE_PAPER_DAY and ARCHIVE_PAPER_COMPARE=true for
 ArchivePaperTest. Both temporary ledgers start at $1,000. The second enables Fresh,

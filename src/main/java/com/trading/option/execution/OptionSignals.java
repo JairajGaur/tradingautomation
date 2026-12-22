@@ -109,7 +109,12 @@ final class OptionSignals {
         return result!=null && result.confirmed()!=null ? result : null;
     }
 
-    record Signal(String symbol, String key, BigDecimal premium, long volume, Instant bar, Instant flip) {}
+    record Signal(String symbol, String key, BigDecimal premium, long volume, Instant bar, Instant flip,
+                  Instant reversalPullback) {
+        Signal(String symbol,String key,BigDecimal premium,long volume,Instant bar,Instant flip) {
+            this(symbol,key,premium,volume,bar,flip,key.contains("-reversal-")?bar.minusSeconds(120):null);
+        }
+    }
 
     // First cent strictly above the option EMA20, never above the signal close.
     static BigDecimal entryLimit(BigDecimal ema, BigDecimal close) {
@@ -179,6 +184,10 @@ final class OptionSignals {
     }
     static Signal evaluate(String symbol,List<Candle> bars,Instant wick,boolean ema20Entry,OptionLimits limits,
                            boolean rejection,java.util.function.Consumer<String> reject) {
+        return evaluate(symbol,bars,wick,ema20Entry,limits,rejection,null,reject);
+    }
+    static Signal evaluate(String symbol,List<Candle> bars,Instant wick,boolean ema20Entry,OptionLimits limits,
+                           boolean rejection,Instant stockCrossover,java.util.function.Consumer<String> reject) {
         int n=bars.size()-1;
         if (n<60) return blocked(reject,"Short option history");
         var b=bars.get(n);
@@ -213,7 +222,19 @@ final class OptionSignals {
         if (cross==0 || fast[n].compareTo(slow[n])<=0 || slow[n].compareTo(slow[n-1])<=0
                 || b.close().compareTo(slow[n])<=0 || bars.get(n-1).close().compareTo(slow[n-1])<=0) return blocked(reject,"Option EMA");
         var at=bars.get(flip).timestamp();
-        var setup=limits.plain?"plain":SetupEvaluator.classify(wick!=null, bars, slow, flip, cross);
+        var eastern=java.time.ZoneId.of("America/New_York");
+        var flipLocal=at.atZone(eastern);
+        boolean intradayWickReversal=limits.reversalIntradayWickPullback && limits.setups.contains("reversal")
+                && flipLocal.toLocalDate().equals(time.atZone(eastern).toLocalDate())
+                && !flipLocal.toLocalTime().isBefore(limits.reversalIntradayStart)
+                && strongConfirmation(b,limits.optionMinBody);
+        boolean stockConfirmed=stockCrossover!=null && !stockCrossover.isAfter(at) && strongConfirmation(b,limits.optionMinBody);
+        boolean stockFreshTiming=stockConfirmed && limits.setups.contains("fresh");
+        boolean stockReversalTiming=stockConfirmed && limits.setups.contains("reversal");
+        var timing=new SetupEvaluator.Timing(limits.freshCrossSeparationMinutes,limits.reversalCrossSeparationMinutes,
+                stockFreshTiming,stockReversalTiming,stockReversalTiming && limits.stockM1ReversalNoRetest);
+        var match=limits.plain?new SetupEvaluator.Match("plain",-1):SetupEvaluator.match(wick!=null,bars,slow,flip,cross,intradayWickReversal,timing);
+        var setup=match.setup();
         if(wick==null && rejection && limits.setups.contains("reversal")) setup="reversal";
         if (!limits.plain && !limits.setups.contains(setup)) return blocked(reject,"No enabled setup");
         if(limits.optionStrongConfirmation && (setup.equals("fresh") || setup.equals("reversal"))
@@ -224,7 +245,12 @@ final class OptionSignals {
         String key=setup+"-"+(wick!=null ? wick : at);
         var limit=limits.useEmaPrice(ema20Entry) ? entryLimit(slow[n],b.close()) : b.close();
         if(limit==null || limit.compareTo(st.get(n).supertrend())<=0) return blocked(reject,"Entry below Supertrend");
-        return new Signal(symbol,symbol+"-"+key,limit,volume,time,at);
+        Instant reversalPullback=null;
+        if(setup.equals("reversal")) {
+            if(match.reversalPullbackIndex()>=0) reversalPullback=bars.get(match.reversalPullbackIndex()).timestamp();
+            else if(!match.setup().equals("reversal")) reversalPullback=bars.get(n-2).timestamp();
+        }
+        return new Signal(symbol,symbol+"-"+key,limit,volume,time,at,reversalPullback);
     }
 
     static boolean strongConfirmation(Candle candle,BigDecimal minimumBody) {
