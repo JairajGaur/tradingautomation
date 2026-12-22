@@ -16,6 +16,20 @@ class OptionLimitsTest {
         return OptionEngine.Rules.from(values::get);
     }
 
+    @Test void negativeFloorTightensTheStopBeforeBreakeven() {
+        var cfg=OptionEngine.Rules.from(Map.of("protection-steps","10/-10,20/0,30/10,40/20")::get).limits();
+        var initial=new BigDecimal("0.80");                       // -20% initial stop
+        assertEquals(initial,OptionEngine.protectedPrice(ONE,new BigDecimal("1.09"),initial,cfg));
+        assertEquals(new BigDecimal("0.90"),OptionEngine.protectedPrice(ONE,new BigDecimal("1.10"),initial,cfg));
+        assertEquals(new BigDecimal("1.00"),OptionEngine.protectedPrice(ONE,new BigDecimal("1.20"),initial,cfg));
+        assertEquals(new BigDecimal("1.10"),OptionEngine.protectedPrice(ONE,new BigDecimal("1.30"),initial,cfg));
+        assertEquals(new BigDecimal("1.20"),OptionEngine.protectedPrice(ONE,new BigDecimal("1.45"),initial,cfg));
+        // A tighter existing stop is never loosened.
+        assertEquals(new BigDecimal("0.95"),OptionEngine.protectedPrice(ONE,new BigDecimal("1.10"),new BigDecimal("0.95"),cfg));
+        // Floors must still increase and stay above -100%.
+        for(var bad:List.of("10/-100","10/-10,20/-10","10/-5,20/-10"))
+            assertThrows(IllegalArgumentException.class,()->OptionEngine.Rules.from(Map.of("protection-steps",bad)::get));
+    }
     @Test void customSymbolsApplyToBrokerAndPaper() {
         var env=new MockEnvironment().withProperty("app.option-execution.symbols","amd, spy,AMD")
                 .withProperty("app.option-execution.next-day-eligible","AMD,NVDA")
