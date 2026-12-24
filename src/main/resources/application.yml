@@ -105,6 +105,7 @@ app:
     max-otm: "${OPTIONS_MAX_OTM:2}"
     itm-strikes: "${OPTIONS_ITM_STRIKES:0}"  # in-the-money strikes scanned inside the ATM strike, 0-2; 0 = ATM and OTM only
     max-positions: "${OPTIONS_MAX_POSITIONS:3}"
+    contracts: "${OPTIONS_CONTRACTS:1}"  # contracts per new ticket; account-level, 1-100
     max-positions-per-symbol: "${OPTIONS_MAX_POSITIONS_PER_SYMBOL:}"  # e.g. SPY=3; unlisted symbols allow 1; capped by max-positions
     add-min-profit-pct: "${OPTIONS_ADD_MIN_PROFIT_PCT:10}"  # last position must be up this much before another is added; 0 = any profit
     max-hold-minutes: "${OPTIONS_MAX_HOLD_MINUTES:30}"
@@ -123,6 +124,7 @@ app:
     max-entry-gap-pct: "${OPTIONS_MAX_ENTRY_GAP_PCT:20}"
     skip-gap-pct: "${OPTIONS_SKIP_GAP_PCT:25}"
     min-relative-volume: "${OPTIONS_MIN_RELATIVE_VOLUME:1}"
+    volume-filter: "${OPTIONS_VOLUME_FILTER:true}"
     protection-steps: "${OPTIONS_PROTECTION_STEPS:20/0,30/10,40/20}"
     paper-journal: "${OPTIONS_PAPER_JOURNAL:${user.home}/Library/Application Support/OptionsPaper6-20261218}"
     roll-time: "${OPTIONS_ROLL_TIME:14:30}"

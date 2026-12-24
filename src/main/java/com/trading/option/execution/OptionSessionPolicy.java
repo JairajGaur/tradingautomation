@@ -43,6 +43,7 @@ final class OptionSessionPolicy {
             result.put(side+"Setups",String.join(",",profile.setups));
             result.put(side+"OrbGate",String.valueOf(profile.rangeGate));
             result.put(side+"RangeGate",String.valueOf(profile.rangeGate));
+            result.put(side+"OrbFade",String.valueOf(profile.orbFade));
             result.put(side+"MinStockAdx",String.valueOf(profile.minStockAdx));
             result.put(side+"ContinuationStockGate",String.valueOf(profile.continuationStockGate));
             result.put(side+"ContinuationMethod",profile.continuationMethod);
@@ -64,6 +65,9 @@ final class OptionSessionPolicy {
             result.put(side+"StockM1ReversalNoRetest",String.valueOf(profile.stockM1ReversalNoRetest));
             result.put(side+"StockM1SwingWidth",String.valueOf(profile.stockM1SwingWidth));
             result.put(side+"StockM1SwingLookback",String.valueOf(profile.stockM1SwingLookback));
+            result.put(side+"VolumeFilter",String.valueOf(profile.volumeFilter));
+            result.put(side+"StockStDirection",String.valueOf(profile.stockStDirection));
+            result.put(side+"StockStMinutes",String.valueOf(profile.stockStMinutes));
             result.put(side+"ContinuationFrames",profile.continuationFrames.toString());
             result.put(side+"ContinuationMinAgree",String.valueOf(profile.continuationAgreement));
             result.put(side+"ContinuationAdx",String.valueOf(profile.continuationAdx));
@@ -86,6 +90,7 @@ final class OptionSessionPolicy {
         result.put("goal",research?"OFF":rules.goal().toPlainString());
         result.put("maxDrawdown",research?"OFF":rules.maxDrawdown().toPlainString());
         result.put("maxPositions",research?"OFF":String.valueOf(limits.positions));
+        result.put("contracts",String.valueOf(limits.contracts));
         result.put("maxHoldMinutes",research?"OFF":String.valueOf(limits.holdMinutes));
         result.put("minStockAdx",String.valueOf(limits.minStockAdx));
         result.put("requireNewFlipAfterLoss",String.valueOf(limits.requireNewFlipAfterLoss));

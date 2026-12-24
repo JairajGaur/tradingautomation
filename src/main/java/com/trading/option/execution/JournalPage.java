@@ -26,7 +26,7 @@ final class JournalPage {
             var plan=p.active.plan();
             var mark=p.riskPrice();
             var status=p.review?"Reconciliation pending":p.flatten?"Closing":p.fill==null?"Pending":p.pendingStop!=null?"Stop update pending":"Open";
-            var unrealized=p.fill==null || mark==null?"—":dollars(mark.subtract(p.fill).movePointRight(2));
+            var unrealized=p.fill==null || mark==null?"—":dollars(OptionLedger.notional(mark.subtract(p.fill),p.active.contracts()));
             rows.append("<tr>");
             for(var cell:List.of(label(plan.symbol()),status,p.fill==null?"Limit "+dollars(plan.limit()):dollars(p.fill),
                     mark==null?"—":dollars(mark),p.stop==null?"—":dollars(p.stop),dollars(plan.target()),unrealized))

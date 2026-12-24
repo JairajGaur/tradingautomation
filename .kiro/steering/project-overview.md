@@ -87,7 +87,9 @@ does not change execution entries.
   incomplete 15-minute M1 option windows in throttled batches of up to 20 selected strikes,
   once per strike per minute. Only complete broker windows replace recent completed bars.
   Unresolved gaps still block entry. Option entries use consecutive
-  M1 data, activity and relative volume, **7/3 Supertrend** UP on two bars with a rising
+  M1 data. When the directional `volume-filter` is on (default), they also require
+  activity and relative volume. Off skips those volume thresholds and still requires
+  consecutive completed minutes. Then **7/3 Supertrend** UP on two bars with a rising
   line, a close above the flip high, EMA9 above rising EMA20 and two closes above EMA20.
 - `EntryGuardrails` filters automatic Fresh, Reversal and Continuation candidates before
   notifications and orders. It uses the latest completed stock M5 ADX(14) from complete
@@ -145,7 +147,10 @@ New trading rules must support independent CALL and PUT configuration in the jou
 side-by-side comparison, validated persistence, scan explanations and shared paper/broker
 evaluation. Add new settings to JournalSettings.BASE or DirectionRules.DEFAULTS and
 the editor. Only explicit portfolio, reconciliation and session settings belong in
-DirectionRules.GLOBAL. Test both sides, disabled states and old journal inheritance.
+DirectionRules.GLOBAL. Account-level `contracts` (default 1, range 1–100) sets the
+quantity on every new CALL and PUT ticket. Open tickets keep the quantity stored
+at entry. Cash, buying power, P&L and broker reconciliation all use that ticket
+quantity. Test both sides, disabled states and old journal inheritance.
 Existing unprefixed settings remain defaults. Never migrate by writing live overrides.
 
 Stock + Option retains legacy checks. Custom allows independently switching EMA600,
@@ -171,6 +176,12 @@ the scan. The Continuation-only ADX override defaults to −1 (inherit), 0 bypas
 or enter a separate threshold. Fresh, Reversal, Wick and other existing rules keep
 their original ADX behavior. Option Only and Plain Option bypass stock filters.
 
+The optional per-direction **stock Supertrend side gate** is off for inherited
+journals. When on, completed stock ST(7,2) on the configured timeframe (default 5
+minutes, must divide 60, buckets aligned from 09:30 ET) must be UP to play CALL
+and DOWN to play PUT. Missing or unfinished buckets block that side. Option Only
+and Plain Option bypass this stock filter.
+
 Select **Sustained Supertrend** in the same directional journal group to use the
 first established RTH ST direction instead of opening candle direction and the
 session-open retracement limit. By default, either M3 or M5 must establish the
@@ -190,7 +201,8 @@ completed bars on each side, with a 30-bar lookback. Fresh and Reversal can inst
 require a green option confirmation above the ST flip high with upper wick no
 larger than its body. When enabled, their initial stop is one tick below the
 option ST flip low, tightened by the configured initial risk cap, with subsequent
-protection using the existing Supertrend and profit-lock steps. Independent paper
+protection using the existing Supertrend and account-level profit-lock steps
+(`protection-steps`, shared by CALL and PUT). Independent paper
 add-ons may open one Reversal and one Continuation on an active same-side Fresh
 position, each with its own ticket and stop. The broker capability remains off
 until aggregate same-contract holdings and independent brackets can be reconciled.
@@ -272,6 +284,13 @@ change applies to the active engine on the next cycle, including open positions.
   explicit directional ORB value is saved. Option Only and Plain Option bypass stock
   gates. Stock and option indicators have separate journal groups. ORB market alert
   settings are independent.
+- Opening-range fade is a separate stock play under **Stock plays**, configurable for
+  CALL and PUT via `call-orb-fade` and `put-orb-fade`. Default off. It uses the same
+  `range-minutes` and `confirmation-minutes` as the breakout gate. It works only while
+  the completed stock close is inside the opening range. CALL needs a reversal from
+  ORL; PUT needs a rejection from ORH. A close outside the range ends the fade so the
+  breakout ORB play can apply when that gate is on. Fade alone cannot produce an
+  option entry.
 - Underlying ST(7,3) entry checks use complete M1 and cached M15 source bars.
   Frames default to 1,5,15,30,60 minutes. Include 1 and use divisors of 60.
   Minimum room is 1.5 times the stock distance to M1 ST. Continuation requires

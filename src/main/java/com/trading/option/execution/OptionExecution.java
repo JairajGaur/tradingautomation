@@ -92,7 +92,7 @@ final class OptionExecution extends OptionEngine {
         var balance=client.fetchBalance(id);
         require(balance.valid() && balance.buyingPower()!=null && balance.netLiquidationValue()!=null);
         risk.evaluateDrawdown(balance.netLiquidationValue());
-        require(risk.canAfford(balance.buyingPower(),100,plan.limit()));
+        require(risk.canAfford(balance.buyingPower(),100*rules.limits().contracts,plan.limit()));
     }
 
     private Path directory(String account) {
@@ -194,7 +194,7 @@ final class OptionExecution extends OptionEngine {
             require(cache.get(symbol).stream().anyMatch(c->last.equals(c.timestamp()) && c.close().compareTo(next)>0));
             require(last.equals(lastBar()));
             var broker=new WebullOptionOrders(client,id,book.state::openSymbols);
-            if(rules.limits().reconcileExternal) require(broker.held(t)==1);
+            if(rules.limits().reconcileExternal) require(broker.held(t)==t.contracts());
             var before=broker.snapshot(t);
             broker.check(t,before);
             require(next.compareTo(before.stop().price())>0 && next.compareTo(t.plan().target())<0);

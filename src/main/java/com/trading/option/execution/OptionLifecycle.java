@@ -31,7 +31,7 @@ final class OptionLifecycle {
     }
 
     private void settle(Detail entry, Detail exit, long now, String reason) throws IOException {
-        check(entry.complete() && exit.complete() && entry.average()!=null && exit.average()!=null
+        check(entry.complete(state.active.contracts()) && exit.complete(state.active.contracts()) && entry.average()!=null && exit.average()!=null
                 && entry.average().signum()>0 && exit.average().signum()>0);
         check(broker.held(state.active)==0);
         book.state.finish(state,exit.average(),now,reason);
@@ -69,7 +69,7 @@ final class OptionLifecycle {
                 cancel(ticket.entry(),entry);
             return;
         }
-        check(entry.complete());
+        check(entry.complete(ticket.contracts()));
         if (state.fill==null && entry.average()!=null && entry.average().signum()>0) {
             state.fill=entry.average();
             state.opened=now;
@@ -87,14 +87,14 @@ final class OptionLifecycle {
         var tp=exits.target();
         var sl=exits.stop();
         check("STOP_PROFIT".equals(tp.role()) && "STOP_LOSS".equals(sl.role()));
-        if (tp.complete() || sl.complete()) {
-            check(!(tp.complete() && sl.complete()));
-            var other=tp.complete()?sl:tp;
+        if (tp.complete(ticket.contracts()) || sl.complete(ticket.contracts())) {
+            check(!(tp.complete(ticket.contracts()) && sl.complete(ticket.contracts())));
+            var other=tp.complete(ticket.contracts())?sl:tp;
             if (!other.dead()) {
-                cancel(tp.complete()?ticket.stop():ticket.target(),other);
+                cancel(tp.complete(ticket.contracts())?ticket.stop():ticket.target(),other);
                 return;
             }
-            settle(entry,tp.complete()?tp:sl,now,tp.complete()?"target":"stop");
+            settle(entry,tp.complete(ticket.contracts())?tp:sl,now,tp.complete(ticket.contracts())?"target":"stop");
             return;
         }
         int held;
@@ -124,7 +124,7 @@ final class OptionLifecycle {
             book.save();
             return;
         }
-        check(held==1);
+        check(held==ticket.contracts());
         if(state.review) {
             // A delayed positions snapshot can briefly report zero just after entry.
             // Resume only with the original, intact bracket and no cancellation intent.
@@ -143,7 +143,7 @@ final class OptionLifecycle {
             if (!tp.dead()) { cancel(ticket.target(),tp); return; }
             if (!sl.dead()) { cancel(ticket.stop(),sl); return; }
             // Both exits have zero fills and confirmed terminal states. Recheck the holding.
-            check(broker.held(ticket)==1);
+            check(broker.held(ticket)==ticket.contracts());
             state.closeId=UUID.randomUUID().toString().replace("-","");
             book.save();
             broker.closeLong(ticket,state.closeId);

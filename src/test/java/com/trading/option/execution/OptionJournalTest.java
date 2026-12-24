@@ -160,13 +160,60 @@ class OptionJournalTest {
             if(!key.equals("range-gate")) assertTrue(editor.contains("['"+key+"'"),key);
             for(String side:List.of("call-","put-")) assertTrue(JournalSettings.KEYS.contains(side+key));
         }
+        assertTrue(editor.contains("['protection-steps']"));
+        assertTrue(JournalSettings.KEYS.contains("protection-steps"));
+        assertFalse(JournalSettings.KEYS.contains("call-protection-steps"));
+        assertFalse(JournalSettings.KEYS.contains("put-protection-steps"));
+        assertTrue(DirectionRules.GLOBAL.contains("protection-steps"));
+        assertTrue(editor.contains("['contracts'"));
+        assertTrue(JournalSettings.KEYS.contains("contracts"));
+        assertFalse(JournalSettings.KEYS.contains("call-contracts"));
+        assertFalse(JournalSettings.KEYS.contains("put-contracts"));
+        assertTrue(DirectionRules.GLOBAL.contains("contracts"));
+    }
+
+    @Test void contractsAreAccountWideForNewTickets() throws Exception {
+        var store=new JournalSettings(env,folder,engine,policy);
+        assertEquals(1,engine.rules.limits().contracts);
+        store.save(new JournalSettings.Update(store.view().revision(),Map.of("contracts","3"),false));
+        var loaded=new JournalSettings(env,folder,engine,policy);
+        assertEquals(3,engine.rules.limits().contracts);
+        assertEquals(3,engine.rules.limits().call.contracts);
+        assertEquals(3,engine.rules.limits().put.contracts);
+        assertThrows(ResponseStatusException.class,()->loaded.save(new JournalSettings.Update(
+                loaded.view().revision(),Map.of("call-contracts","2"),false)));
+        assertThrows(ResponseStatusException.class,()->loaded.save(new JournalSettings.Update(
+                loaded.view().revision(),Map.of("contracts","0"),false)));
+    }
+
+    @Test void protectionStepsAreAccountWideAndInheritLegacySides() throws Exception {
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("strategy-overrides.json"),
+                json.writeValueAsString(Map.of("call-protection-steps","20/0,30/10,40/20,60/40")));
+        var store=new JournalSettings(env,folder,engine,policy);
+        var limits=engine.rules.limits();
+        assertEquals(limits.call.steps,limits.put.steps);
+        assertEquals(4,limits.call.steps.size());
+        assertEquals(60,limits.put.steps.get(0).gain());
+        assertEquals("20/0,30/10,40/20,60/40",store.view().values().get("protection-steps"));
+        store.save(new JournalSettings.Update(store.view().revision(),Map.of("protection-steps","OFF"),false));
+        assertTrue(engine.rules.limits().call.steps.isEmpty());
+        assertTrue(engine.rules.limits().put.steps.isEmpty());
+        store.save(new JournalSettings.Update(store.view().revision(),Map.of("protection-steps","20/0,30/10"),false));
+        assertEquals(2,engine.rules.limits().call.steps.size());
+        assertEquals(engine.rules.limits().call.steps,engine.rules.limits().put.steps);
+        assertThrows(ResponseStatusException.class,()->store.save(new JournalSettings.Update(
+                store.view().revision(),Map.of("call-protection-steps","10/1"),false)));
+        Files.writeString(folder.resolve("strategy-overrides.json"),
+                json.writeValueAsString(Map.of("call-protection-steps","20/0","put-protection-steps","30/10")));
+        assertThrows(IllegalArgumentException.class,()->new JournalSettings(env,folder,engine,policy));
     }
 
     @Test void independentOverridesSurviveReloadAndCannotOverrideAccountRisk() throws Exception {
         var store=new JournalSettings(env,folder,engine,policy);
         store.save(new JournalSettings.Update(store.view().revision(),Map.of(
                 "call-setups","fresh,orb","put-mode","plain","put-min-premium","0.05",
-                "put-protection-steps","10/1","put-max-hold-minutes","8",
+                "protection-steps","10/1","put-max-hold-minutes","8",
                 "call-target-pct","70","put-stop-buffer-pct","10"),false));
         var loaded=new JournalSettings(env,folder,engine,policy);
         var l=engine.rules.limits();
@@ -179,6 +226,8 @@ class OptionJournalTest {
         assertEquals(new BigDecimal("0.70"),l.call.target);
         assertEquals(new BigDecimal("0.90"),OptionPlan.protectiveStop(BigDecimal.ONE,l.put));
         assertEquals(new BigDecimal("1.01"),OptionEngine.protectedPrice(BigDecimal.ONE,new BigDecimal("1.11"),BigDecimal.ZERO,l.put));
+        assertEquals(l.call.steps,l.put.steps);
+        assertEquals(l.steps,l.call.steps);
         for(String key:List.of("put-daily-max-drawdown","call-routing","put-mode","call-ema-fast"))
             assertThrows(ResponseStatusException.class,()->loaded.save(new JournalSettings.Update(
                     loaded.view().revision(),Map.of(key,"100"),false)));
@@ -229,6 +278,56 @@ class OptionJournalTest {
         assertEquals("15",policy.policy().get("putContinuationEstablishMinutes"));
         assertThrows(ResponseStatusException.class,()->loaded.save(new JournalSettings.Update(
                 loaded.view().revision(),Map.of("put-continuation-min-agree","2"),false)));
+    }
+
+    @Test void volumeFilterAndStockStDirectionPersistIndependently() throws Exception {
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("strategy-overrides.json"),
+                json.writeValueAsString(Map.of("call-mode","custom","put-mode","custom")));
+        var inherited=new JournalSettings(env,folder,engine,policy);
+        assertTrue(engine.rules.limits().call.volumeFilter && engine.rules.limits().put.volumeFilter);
+        assertFalse(engine.rules.limits().call.stockStDirection || engine.rules.limits().put.stockStDirection);
+        assertEquals(5,engine.rules.limits().call.stockStMinutes);
+        inherited.save(new JournalSettings.Update(inherited.view().revision(),Map.of(
+                "call-volume-filter","false","put-volume-filter","false",
+                "call-stock-st-direction","true","put-stock-st-direction","true",
+                "call-stock-st-minutes","5","put-stock-st-minutes","15"),false));
+        var loaded=new JournalSettings(env,folder,engine,policy);
+        assertFalse(engine.rules.limits().call.volumeFilter || engine.rules.limits().put.volumeFilter);
+        assertTrue(engine.rules.limits().call.stockStDirection && engine.rules.limits().put.stockStDirection);
+        assertEquals(5,engine.rules.limits().call.stockStMinutes);
+        assertEquals(15,engine.rules.limits().put.stockStMinutes);
+        assertEquals("false",policy.policy().get("callVolumeFilter"));
+        assertEquals("true",policy.policy().get("putStockStDirection"));
+        assertEquals("15",policy.policy().get("putStockStMinutes"));
+        loaded.save(new JournalSettings.Update(loaded.view().revision(),Map.of(
+                "call-volume-filter","true","put-stock-st-direction","false"),false));
+        assertTrue(engine.rules.limits().call.volumeFilter);
+        assertFalse(engine.rules.limits().put.volumeFilter);
+        assertTrue(engine.rules.limits().call.stockStDirection);
+        assertFalse(engine.rules.limits().put.stockStDirection);
+        assertThrows(ResponseStatusException.class,()->loaded.save(new JournalSettings.Update(
+                loaded.view().revision(),Map.of("call-stock-st-minutes","7"),false)));
+    }
+
+    @Test void openingRangeFadePersistsIndependently() throws Exception {
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("strategy-overrides.json"),
+                json.writeValueAsString(Map.of("call-mode","custom","put-mode","custom")));
+        var inherited=new JournalSettings(env,folder,engine,policy);
+        assertFalse(engine.rules.limits().call.orbFade || engine.rules.limits().put.orbFade);
+        inherited.save(new JournalSettings.Update(inherited.view().revision(),Map.of(
+                "call-orb-fade","true","put-orb-fade","false","call-range-minutes","15","put-range-minutes","15"),false));
+        var loaded=new JournalSettings(env,folder,engine,policy);
+        assertTrue(engine.rules.limits().call.orbFade);
+        assertFalse(engine.rules.limits().put.orbFade);
+        assertEquals(15,engine.rules.limits().call.rangeMinutes);
+        assertEquals("true",policy.policy().get("callOrbFade"));
+        assertEquals("false",policy.policy().get("putOrbFade"));
+        loaded.save(new JournalSettings.Update(loaded.view().revision(),Map.of(
+                "put-orb-fade","true","call-orb-fade","false"),false));
+        assertFalse(engine.rules.limits().call.orbFade);
+        assertTrue(engine.rules.limits().put.orbFade);
     }
 
     @Test void liveSaveReloadAndRestore() throws Exception {
@@ -301,7 +400,7 @@ class OptionJournalTest {
         var store=new JournalSettings(env,folder,engine,policy);
         var before=store.view();
         for(var change:List.of(Map.of("enabled","true"),Map.of("routing","SANDBOX"),Map.of("max-positions","0"),
-                Map.of("entry-end","16:00"),Map.of("setups","oops")))
+                Map.of("contracts","0"),Map.of("contracts","101"),Map.of("entry-end","16:00"),Map.of("setups","oops")))
             assertThrows(ResponseStatusException.class,()->store.save(new JournalSettings.Update(before.revision(),change,false)));
         assertEquals(before,store.view());
         assertFalse(Files.exists(folder.resolve("strategy-overrides.json")));

@@ -205,4 +205,30 @@ class JavaPaperTest {
         verify(client,times(2)).optionSnapshot(argThat(names->names.size()==3),eq("US_OPTION"));
         verifyNoMoreInteractions(client);
     }
+
+    @Test void ticketQuantityScalesCashPnlAndLegacyTicketsStayOneContract() throws Exception {
+        var plan=OptionExecutionTest.plan();
+        var s=new OptionLedger.State();
+        s.mode="LIVE";
+        s.configure(OptionEngine.Rules.from(k->"contracts".equals(k)?"2":null),LocalTime.of(16,0));
+        s.initial=BigDecimal.valueOf(150);
+        assertFalse(s.affordable(plan));
+        s.initial=BigDecimal.valueOf(1000);
+        assertTrue(s.affordable(plan));
+        var ticket=OptionBroker.Ticket.newTicket(plan,2);
+        s.reserve(ticket,"qty",60);
+        var broker=new PaperOptionBroker(s);
+        var p=s.positions.get("SPY");
+        var bar=new com.trading.model.Candle(plan.symbol(),Instant.ofEpochSecond(60),
+                plan.limit(),plan.limit(),plan.limit(),plan.limit(),50);
+        broker.observe(p,List.of(bar),bar.timestamp());
+        assertEquals(2,broker.held(ticket));
+        assertEquals(0,BigDecimal.valueOf(2).compareTo(p.simulated.get(ticket.entry()).filled()));
+        p.fill=plan.limit();
+        p.opened=60;
+        s.finish(p,plan.limit().add(new BigDecimal("0.10")),120,"target");
+        assertEquals(0,new BigDecimal("20").compareTo(s.trades.get(0).pnl()));
+        String legacy=mapper.writeValueAsString(OptionBroker.Ticket.newTicket(plan)).replace(",\"contracts\":1","");
+        assertEquals(1,mapper.readValue(legacy,OptionBroker.Ticket.class).contracts());
+    }
 }

@@ -27,11 +27,12 @@ final class WebullOptionOrders extends OptionBroker {
     }
     @Override boolean supportsIndependentAddons() { return true; }
 
-    private static Map<String,Object> legOrder(OptionContract c, String id, String role, BigDecimal price) {
+    private static Map<String,Object> legOrder(OptionContract c, String id, String role, BigDecimal price, int contracts) {
         boolean buy = role.equals("MASTER");
         boolean stop = role.equals("STOP_LOSS");
         String side = buy ? "BUY" : "SELL";
-        var leg = Map.of("side", side, "quantity", "1", "symbol", c.underlying(),
+        String quantity=Integer.toString(Math.max(contracts,1));
+        var leg = Map.of("side", side, "quantity", quantity, "symbol", c.underlying(),
                 "market", "US", "instrument_type", "OPTION", "option_type", c.type().name(),
                 "strike_price", c.strike().toPlainString(), "option_expire_date", c.expiry().toString());
         Map<String,Object> order = new LinkedHashMap<>();
@@ -42,7 +43,7 @@ final class WebullOptionOrders extends OptionBroker {
         order.put("option_strategy", "SINGLE");
         order.put("market", "US");
         order.put("side", side);
-        order.put("quantity", "1");
+        order.put("quantity", quantity);
         order.put("entrust_type", "QTY");
         order.put("time_in_force", "DAY");
         order.put("order_type", stop ? "STOP_LOSS" : "LIMIT");
@@ -55,9 +56,9 @@ final class WebullOptionOrders extends OptionBroker {
     static List<Map<String,Object>> bracket(Ticket t) {
         var p = t.plan();
         var c = OptionContract.parse(p.symbol());
-        return List.of(legOrder(c, t.entry(), "MASTER", p.limit()),
-                legOrder(c, t.target(), "STOP_PROFIT", p.target()),
-                legOrder(c, t.stop(), "STOP_LOSS", p.stop()));
+        return List.of(legOrder(c, t.entry(), "MASTER", p.limit(), t.contracts()),
+                legOrder(c, t.target(), "STOP_PROFIT", p.target(), t.contracts()),
+                legOrder(c, t.stop(), "STOP_LOSS", p.stop(), t.contracts()));
     }
 
     private void write(String operation, Map<String,Object> payload) {
@@ -151,11 +152,12 @@ final class WebullOptionOrders extends OptionBroker {
         return node.hasNonNull(key) ? new BigDecimal(node.get(key).asText()) : null;
     }
 
-    private static boolean one(JsonNode row,String key,String alternate) {
+    private static boolean qty(JsonNode row,String key,String alternate,int expected) {
         var a=number(row,key);
         var b=number(row,alternate);
-        return (a!=null || b!=null) && (a==null || BigDecimal.ONE.compareTo(a)==0)
-                && (b==null || BigDecimal.ONE.compareTo(b)==0);
+        var want=BigDecimal.valueOf(Math.max(expected,1));
+        return (a!=null || b!=null) && (a==null || want.compareTo(a)==0)
+                && (b==null || want.compareTo(b)==0);
     }
 
     private static JsonNode singleOption(JsonNode row,OptionContract c,String strikeKey) {
@@ -193,7 +195,7 @@ final class WebullOptionOrders extends OptionBroker {
             String side=id.equals(t.entry()) ? "BUY" : "SELL";
             String role=row.path("combo_type").asText(root.path("combo_type").asText());
             if (!c.underlying().equals(row.path("symbol").asText()) || !side.equals(row.path("side").asText())
-                    || !one(row,"quantity","total_quantity") || !"OPTION".equals(row.path("instrument_type").asText())
+                    || !qty(row,"quantity","total_quantity",t.contracts()) || !"OPTION".equals(row.path("instrument_type").asText())
                     || root.hasNonNull("client_order_id") && !id.equals(root.path("client_order_id").asText())
                     || root.hasNonNull("combo_type") && !role.equals(root.path("combo_type").asText()))
                 throw new IllegalStateException("Order identity mismatch");
@@ -204,7 +206,7 @@ final class WebullOptionOrders extends OptionBroker {
             if (row.has("legs") || !root.hasNonNull("client_combo_order_id")) {
                 var leg=singleOption(row,c,"strike_price");
                 legId=leg.path("id").asText("");
-                if (!side.equals(leg.path("side").asText()) || !one(leg,"quantity","total_quantity"))
+                if (!side.equals(leg.path("side").asText()) || !qty(leg,"quantity","total_quantity",t.contracts()))
                     throw new IllegalStateException("Order leg mismatch");
             }
             if (!closing) {
@@ -239,7 +241,7 @@ final class WebullOptionOrders extends OptionBroker {
 
     void closeLong(Ticket ticket, String closeId) {
         var contract=OptionContract.parse(ticket.plan().symbol());
-        var order=legOrder(contract,closeId,"NORMAL",BigDecimal.ZERO);
+        var order=legOrder(contract,closeId,"NORMAL",BigDecimal.ZERO,ticket.contracts());
         order.remove("limit_price");
         order.put("order_type","MARKET");
         write("place",Map.of("new_orders",List.of(order)));
@@ -277,12 +279,12 @@ final class WebullOptionOrders extends OptionBroker {
                 throw new IllegalStateException("Wrong account");
             if(!symbol.equals(t.plan().symbol()) || row.has("legs")) {
                 var leg=singleOption(row,contract,"strike_price");
-                if(!row.path("side").asText().equals(leg.path("side").asText()) || !one(leg,"quantity","total_quantity"))
+                if(!row.path("side").asText().equals(leg.path("side").asText()) || !qty(leg,"quantity","total_quantity",t.contracts()))
                     throw new IllegalStateException("Ambiguous option leg");
             }
             String id=row.path("order_id").asText("");
             String clientId=row.path("client_order_id").asText("");
-            if(id.isBlank() || !one(row,"quantity","total_quantity") || !one(row,"filled_quantity","filled_qty")
+            if(id.isBlank() || !qty(row,"quantity","total_quantity",t.contracts()) || !qty(row,"filled_quantity","filled_qty",t.contracts())
                     || fillPrice(row)==null || fillPrice(row).signum()<=0 || filledTime(row)>now)
                 throw new IllegalStateException("Incomplete fill");
             if(buy==null && "BUY_TO_OPEN".equals(row.path("position_intent").asText("BUY_TO_OPEN")) && entry.id().equals(id) && t.entry().equals(clientId)
@@ -327,10 +329,10 @@ final class WebullOptionOrders extends OptionBroker {
                 if (!"OPTION".equals(leg.path("instrument_type").asText()))
                     throw new IllegalStateException("Unexpected holding type");
             } else if (!occ.equals(symbol)) continue;
-            if (held!=0 || !row.hasNonNull("quantity") || number(row,"quantity").compareTo(BigDecimal.ONE)!=0
+            if (held!=0 || !row.hasNonNull("quantity") || number(row,"quantity").compareTo(ticket.quantity())!=0
                     || !"LONG".equals(row.path("position_side").asText(row.path("side").asText("LONG"))))
                 throw new IllegalStateException("Unexpected position");
-            held=1;
+            held=ticket.contracts();
         }
         return held;
     }
@@ -345,8 +347,8 @@ final class WebullOptionOrders extends OptionBroker {
         String leg=before.stop().legId();
         if (leg==null || leg.isBlank()) throw new IllegalStateException("Missing broker option stop leg ID");
         write("replace", Map.of("modify_orders", List.of(Map.of("client_order_id",t.stop(),
-                "stop_price",next.toPlainString(),"quantity","1",
-                "legs",List.of(Map.of("id",leg,"quantity","1"))))));
+                "stop_price",next.toPlainString(),"quantity",Integer.toString(t.contracts()),
+                "legs",List.of(Map.of("id",leg,"quantity",Integer.toString(t.contracts())))))));
         // A successful acknowledgement may precede propagation. Re-read only.
         // WebullV3Client paces each GET. Leave pendingStop intact on any uncertainty.
         for (int attempt=0;attempt<3;attempt++) {

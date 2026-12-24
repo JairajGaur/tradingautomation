@@ -31,7 +31,7 @@ final class PaperOptionBroker extends OptionBroker {
     private void fill(Ticket t,String id,BigDecimal price) {
         var leg=read(t,id);
         if(!leg.working() || price.signum()<=0) throw new IllegalStateException("Invalid paper fill");
-        slot(t).simulated.put(id,new Detail(id,"FILLED",leg.price(),BigDecimal.ONE,leg.role(),price));
+        slot(t).simulated.put(id,new Detail(id,"FILLED",leg.price(),t.quantity(),leg.role(),price));
     }
     @Override void checkExposure(OptionContract contract) {
         if(state.positions.values().stream().anyMatch(p->OptionLedger.root(p.active).equals(contract.underlying()) && held(p.active)!=0))
@@ -45,8 +45,8 @@ final class PaperOptionBroker extends OptionBroker {
     @Override Detail read(Ticket t,String id) { return slot(t).simulated.get(id); }
     @Override Detail readClose(Ticket t,String id) { return read(t,id); }
     @Override int held(Ticket t) {
-        return read(t,t.entry()).complete() && slot(t).simulated.values().stream()
-                .noneMatch(d->!"MASTER".equals(d.role()) && d.complete()) ? 1:0;
+        return read(t,t.entry()).complete(t.contracts()) && slot(t).simulated.values().stream()
+                .noneMatch(d->!"MASTER".equals(d.role()) && d.complete(t.contracts())) ? t.contracts():0;
     }
     @Override void cancelLeg(String id) {
         for(var p:state.positions.values()) {
@@ -67,7 +67,7 @@ final class PaperOptionBroker extends OptionBroker {
     }
     @Override void closeLong(Ticket t,String id) {
         var p=slot(t);
-        if(held(t)!=1) throw new IllegalStateException("Missing paper holding");
+        if(held(t)!=t.contracts()) throw new IllegalStateException("Missing paper holding");
         working(t,id,"NORMAL",null);
         if(p.mark!=null && p.matched==p.markTime) fill(t,id,p.mark);
     }
@@ -77,7 +77,7 @@ final class PaperOptionBroker extends OptionBroker {
         if(!"PAPER".equals(state.mode) || !t.plan().symbol().equals(symbol) || p.fill==null
                 || p.flatten || p.closeId!=null || p.pendingStop!=null || p.targetId==null
                 || price==null || price.signum()<=0 || millis<=p.lastQuoteMillis
-                || millis<p.opened*1000 || millis>now || now-millis>state.limits().quoteAge || held(t)!=1) return false;
+                || millis<p.opened*1000 || millis>now || now-millis>state.limits().quoteAge || held(t)!=t.contracts()) return false;
         var snap=snapshot(t);
         check(t,snap);
         if(!p.targetId.equals(snap.target().id()) || p.stop.compareTo(snap.stop().price())!=0) return false;
@@ -120,7 +120,7 @@ final class PaperOptionBroker extends OptionBroker {
                 if(state.entriesPaused || !state.limits().contract(t.plan().symbol()).enabled()) return;
                 if(p.parentGroup!=null) {
                     var base=state.addonParent(p);
-                    if(base==null || held(base.active)!=1) return;
+                    if(base==null || held(base.active)!=base.active.contracts()) return;
                 }
                 if(ts!=p.submitted/60*60 || c.low().compareTo(entry.price())>0) return;
                 fill(t,t.entry(),entry.price());

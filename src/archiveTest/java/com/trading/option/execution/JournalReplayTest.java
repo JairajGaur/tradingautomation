@@ -257,16 +257,26 @@ class JournalReplayTest {
                     Map.entry("target",l.target),Map.entry("flipStop",l.optionFlipStop),Map.entry("maxInitialRisk",l.optionMaxInitialRisk),
                     Map.entry("strongConfirmation",l.optionStrongConfirmation),Map.entry("continuationGate",l.continuationStockGate),
                     Map.entry("continuationMinAgree",l.continuationAgreement),Map.entry("stockEma",l.stockEma),Map.entry("stockTrend",l.stockTrend),
-                    Map.entry("rangeGate",l.rangeGate),Map.entry("freshStockStop",l.freshStockStop),Map.entry("newFlipAfterLoss",l.requireNewFlipAfterLoss),
-                    Map.entry("entrySt",l.entryPeriod+"/"+l.entryFactor),Map.entry("steps",l.steps.toString())));
+                    Map.entry("rangeGate",l.rangeGate),Map.entry("orbFade",l.orbFade),Map.entry("freshStockStop",l.freshStockStop),Map.entry("newFlipAfterLoss",l.requireNewFlipAfterLoss),
+                    Map.entry("entrySt",l.entryPeriod+"/"+l.entryFactor),Map.entry("steps",l.steps.toString()),
+                    Map.entry("volumeFilter",l.volumeFilter),Map.entry("stockStDirection",l.stockStDirection),
+                    Map.entry("stockStMinutes",l.stockStMinutes)));
         }
         var perSymbol=new TreeMap<String,Integer>();
         for(var root:limits.symbols) perSymbol.put(root,limits.symbolLimit(root));
-        policy.put("portfolio",Map.ofEntries(Map.entry("positions",limits.positions),Map.entry("perSymbol",perSymbol),
-                Map.entry("addMinProfit",limits.addMinProfit),Map.entry("holdMinutes",limits.holdMinutes),
-                Map.entry("maxDrawdown",engine.rules.maxDrawdown()),Map.entry("goal",engine.rules.goal()),
-                Map.entry("roll",engine.rules.roll().toString()),Map.entry("entryEnd",engine.rules.end().toString()),
-                Map.entry("exit",engine.rules.exit().toString()),Map.entry("initial",limits.initial)));
+        var portfolio=new LinkedHashMap<String,Object>();
+        portfolio.put("positions",limits.positions);
+        portfolio.put("contracts",limits.contracts);
+        portfolio.put("perSymbol",perSymbol);
+        portfolio.put("addMinProfit",limits.addMinProfit);
+        portfolio.put("holdMinutes",limits.holdMinutes);
+        portfolio.put("maxDrawdown",engine.rules.maxDrawdown());
+        portfolio.put("goal",engine.rules.goal());
+        portfolio.put("roll",engine.rules.roll().toString());
+        portfolio.put("entryEnd",engine.rules.end().toString());
+        portfolio.put("exit",engine.rules.exit().toString());
+        portfolio.put("initial",limits.initial);
+        policy.put("portfolio",portfolio);
         return policy;
     }
 

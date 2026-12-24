@@ -48,10 +48,13 @@ class OptionLimitsTest {
     }
 
     @Test void invalidSettingsRejectStartup() {
-        Map.of("symbols","SPY,,QQQ","max-positions","0","paper-guardrails","yes",
-                "min-premium","3","stop-buffer-pct","100","protection-steps","30/20,20/10",
-                "max-entry-gap-pct","26","entry-start","09:00","setups","unknown")
+        Map.ofEntries(Map.entry("symbols","SPY,,QQQ"),Map.entry("max-positions","0"),Map.entry("paper-guardrails","yes"),
+                Map.entry("min-premium","3"),Map.entry("stop-buffer-pct","100"),Map.entry("protection-steps","30/20,20/10"),
+                Map.entry("max-entry-gap-pct","26"),Map.entry("entry-start","09:00"),Map.entry("setups","unknown"),
+                Map.entry("volume-filter","yes"),Map.entry("stock-st-minutes","7"),
+                Map.entry("contracts","0"))
                 .forEach((k,v)->assertThrows(IllegalArgumentException.class,()->rules(Map.of(k,v)),k));
+        assertThrows(IllegalArgumentException.class,()->rules(Map.of("contracts","101")));
     }
 
     @Test void customProtectionAndAutomatedDistance() {

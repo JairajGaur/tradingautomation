@@ -117,8 +117,8 @@ final class ReplaySettings {
                     values.put(prefix+"stock-m1-swing-width","2");
                     values.put(prefix+"stock-m1-swing-lookback","30");
                     values.put(prefix+"target-pct","50");
-                    values.put(prefix+"protection-steps","20/0,30/10,40/20");
                 }
+                values.put("protection-steps","20/0,30/10,40/20");
             }
             case "journal" -> {
                 // The active journal's saved values, unchanged. Live broker mode never takes paper-only add-ons.

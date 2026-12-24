@@ -104,12 +104,15 @@ const groups=[
  ['mode','Trading mode']],
  ['Stock plays · Eastern',
  ['orb-gate','Require confirmed stock ORB','On requires a confirmed breakout and a qualifying option setup. Off lets option setups trigger independently of the range.'],
+ ['orb-fade','Play opening-range fade','Works only while the stock close is inside the opening range. CALL needs a reversal from the range low. PUT needs a rejection from the range high. A close outside the range ends this play so the breakout ORB can apply. Default off.'],
  ['range-minutes','Opening range (minutes)','1–60 from 09:30'],
  ['confirmation-minutes','ORB confirmation (minutes)','1–30, must divide the opening range.']],
  ['Option plays',
  ['setups','Enabled option setups']],
  ['Stock indicators',
  ['stock-ema','M1 EMA600 direction'],['stock-break','M15 break and M5 confirmation','Requires EMA600 direction.'],['stock-trend','M15 EMA9/20 direction'],
+ ['stock-st-direction','Stock Supertrend side gate','UP plays CALL and DOWN plays PUT on the completed stock timeframe below. Default off. Missing completed buckets block that side.'],
+ ['stock-st-minutes','Stock Supertrend timeframe (minutes)','Default 5. Must divide 60. Uses completed buckets aligned from 09:30 ET and stock ST 7/2.'],
  ['stock-m1-crossover-confirmation','M1 EMA9/20 and swing confirmation alternative','An earlier stock EMA cross with aligned price and confirmed swing structure can substitute for option crossover timing.'],
  ['stock-m1-reversal-no-retest','Allow stock-confirmed Reversal without option EMA20 retest','Requires a new option ST flip and strong close above the preceding high.'],
  ['stock-m1-swing-width','M1 swing confirmation bars','Completed bars on either side of the stock pivot.'],
@@ -151,11 +154,13 @@ const groups=[
  ['paper-guardrails','Apply guardrails in paper mode','No effect on live or sandbox'],
  ['initial-balance','New journal balance ($)','Existing balances carry forward'],
  ['max-positions','Concurrent positions','Includes pending entries'],
+ ['contracts','Contracts per ticket','Account-level quantity for every new CALL and PUT ticket. Open tickets keep the quantity they were entered with. Default 1. Range 1–100.'],
  ['max-positions-per-symbol','Positions per symbol','SYMBOL=count, comma-separated, e.g. SPY=3. Unlisted symbols allow 1. Capped by concurrent positions. Extra positions need a filled Fresh first position, a different contract, and the most recent position still in its option Supertrend break and in profit. Fresh, Reversal or Continuation, either side.'],
  ['add-min-profit-pct','Add-on minimum profit (%)','The most recent position on the symbol must be up at least this much (from its fill, at the latest completed bar) before another is added. 0 means any profit.'],
  ['daily-profit-goal','Realized profit goal ($)'],['daily-max-drawdown','Daily drawdown ($)','Triggers supervised liquidation'],
  ['daily-trade-limit','Daily trade count','0 disables the limit'],['daily-loss-limit','Daily realized loss limit ($)','Pause entries for the session when net losses on closed trades reach this amount. Open trades stay managed. 0 disables this limit.'],
- ['max-consecutive-losses','Consecutive losses','0 disables the limit']],
+ ['max-consecutive-losses','Consecutive losses','0 disables the limit'],
+ ['protection-steps']],
  ['Session times · Eastern',
  ['entry-start','First entry'],['roll-time','Switch to next expiry'],['entry-end','Stop entries'],['exit-time','Start closing positions'],
  ['max-hold-minutes','Maximum hold (min)'],['entry-timeout-seconds','Entry timeout (sec)','1–60 seconds'],
@@ -164,7 +169,7 @@ const groups=[
  ['min-premium','Minimum premium ($)'],['max-premium','Maximum premium ($)'],['target-pct','Profit target (%)'],
  ['option-flip-stop','Initial stop below option ST flip low','Fresh and Reversal only. Place the stop one cent below the flip low, subject to the initial risk cap.'],
  ['option-max-initial-risk-pct','Initial flip-stop risk cap (%)','0 disables the cap. A tighter percentage cap takes precedence over the flip low.'],
- ['stop-buffer-pct','Supertrend buffer (%)'],['protection-steps'],
+ ['stop-buffer-pct','Supertrend buffer (%)'],
  ['auto-distance','Apply gap limits to auto entries'],
  ['max-entry-gap-pct','Wait above gap (%)'],['skip-gap-pct','Skip above gap (%)']],
  ['Option entry filters',
@@ -178,6 +183,7 @@ const groups=[
  ['reversal-intraday-start','Intraday Reversal starts (Eastern)','Earliest option ST flip eligible for this additional Reversal pattern.'],
  ['require-new-flip-after-loss','Require new option flip after losing stop','Applies to Fresh, Continuation and Plain Option across strikes on the same underlying and side.']],
  ['Option data & volume',
+ ['volume-filter','Require option volume','Off skips the active-bar, 15-minute, latest-minute and relative-volume checks. Consecutive completed minutes are still required. Default on.'],
  ['max-quote-age-ms','Quote age limit (ms)'],['min-active-bars','Active bars out of 15'],['min-volume-15m','15-bar volume'],
  ['min-volume-1m','Latest minute volume'],['min-relative-volume','Relative volume (×)']]];
 const sides=['call','put'],panels={},controls={},names={},tabs={},defaults={...state.values,...state.defaults};
@@ -242,7 +248,7 @@ function build(side,source){
   }
   const row=document.createElement('label');row.className='setting-field';
   row.append(el('span',label));row.firstChild.className='field-caption';
-  const value=initial,flag=['stock-ema','stock-break','stock-trend','stock-m1-crossover-confirmation','stock-m1-reversal-no-retest','orb-gate','continuation-stock-gate','continuation-st-slope','continuation-price-structure','option-strong-confirmation','option-flip-stop','paper-fresh-addons','reversal-reentry-after-stop','reversal-intraday-wick-pullback','st-levels','st-exits','external-closures','paper-guardrails','fresh-stock-stop','auto-distance','require-new-flip-after-loss'].includes(key);
+  const value=initial,flag=['stock-ema','stock-break','stock-trend','stock-st-direction','volume-filter','stock-m1-crossover-confirmation','stock-m1-reversal-no-retest','orb-gate','orb-fade','continuation-stock-gate','continuation-st-slope','continuation-price-structure','option-strong-confirmation','option-flip-stop','paper-fresh-addons','reversal-reentry-after-stop','reversal-intraday-wick-pullback','st-levels','st-exits','external-closures','paper-guardrails','fresh-stock-stop','auto-distance','require-new-flip-after-loss'].includes(key);
   const choices={mode:descriptions,'entry-price':{default:'Use startup setting',close:'Signal close',ema:'Above slow EMA'},
    'continuation-method':{opening:'Opening candle and trend','sustained-st':'Sustained Supertrend'},
    'continuation-st-anchor':{either:'M3 or M5',m3:'M3',m5:'M5',both:'M3 and M5'}}[key]??null;
@@ -253,7 +259,7 @@ function build(side,source){
   if(flag){field.add(new Option('On','true'));field.add(new Option('Off','false'))}
   else if(['entry-start','roll-time','entry-end','exit-time','reversal-intraday-start'].includes(key))field.type='time';
   else if(!['st-frames','continuation-frames','symbols','next-day-eligible','setups','protection-steps','max-positions-per-symbol'].includes(key)){
-   field.type='number';field.min=key==='continuation-min-stock-adx'?'-1':'0';field.step=['min-reward-risk','initial-balance','daily-profit-goal','daily-max-drawdown','daily-loss-limit','min-premium','max-premium','min-relative-volume'].includes(key)||key.endsWith('-factor')||key.endsWith('-pct')?'0.01':'1';
+   field.type='number';field.min=key==='continuation-min-stock-adx'?'-1':key==='contracts'?'1':'0';field.step=['min-reward-risk','initial-balance','daily-profit-goal','daily-max-drawdown','daily-loss-limit','min-premium','max-premium','min-relative-volume'].includes(key)||key.endsWith('-factor')||key.endsWith('-pct')?'0.01':'1';
   }else row.classList.add('wide');
   if(key==='mode')row.classList.add('wide');
   if(key==='continuation-min-stock-adx')field.max='100';
@@ -264,6 +270,7 @@ function build(side,source){
   if(key==='stock-m1-swing-lookback'){field.min='5';field.max='100'}
   if(['fresh-cross-separation-minutes','reversal-cross-separation-minutes'].includes(key))field.max='60';
   if(key==='continuation-establish-minutes'){field.min='1';field.max='60'}
+  if(key==='stock-st-minutes'){field.min='1';field.max='60'}
   field.required=key!=='next-day-eligible';field.value=flag?value.toLowerCase():value;
   row.append(field);if(hint){const note=el('span',hint);note.className='field-hint';row.append(note)}
   box.append(row);
@@ -281,7 +288,7 @@ function build(side,source){
 }
 function read(side){return Object.fromEntries(Object.entries(controls[side]).map(([k,c])=>[k,c.value()]))}
 const legacyStockKeys=['stock-ema','stock-break','stock-trend'];
-const stockKeys=[...legacyStockKeys,'stock-m1-crossover-confirmation','stock-m1-reversal-no-retest','stock-m1-swing-width','stock-m1-swing-lookback','min-stock-adx','fresh-stock-stop','orb-gate','range-minutes','confirmation-minutes','st-levels','st-frames','min-reward-risk','st-exits','continuation-stock-gate','continuation-method','continuation-st-anchor','continuation-establish-minutes','continuation-frames','continuation-min-agree','continuation-price-structure','continuation-swing-width','continuation-swing-lookback','continuation-st-period','continuation-st-factor','continuation-st-slope','continuation-max-pullback-pct','continuation-min-stock-adx'];
+const stockKeys=[...legacyStockKeys,'stock-st-direction','stock-st-minutes','stock-m1-crossover-confirmation','stock-m1-reversal-no-retest','stock-m1-swing-width','stock-m1-swing-lookback','min-stock-adx','fresh-stock-stop','orb-gate','orb-fade','range-minutes','confirmation-minutes','st-levels','st-frames','min-reward-risk','st-exits','continuation-stock-gate','continuation-method','continuation-st-anchor','continuation-establish-minutes','continuation-frames','continuation-min-agree','continuation-price-structure','continuation-swing-width','continuation-swing-lookback','continuation-st-period','continuation-st-factor','continuation-st-slope','continuation-max-pullback-pct','continuation-min-stock-adx'];
 function sync(side){
  const c=controls[side],v=read(side),m=v.mode,noStock=['plain','option'].includes(m);
  const block=c.setups.node;
@@ -311,9 +318,10 @@ function sync(side){
   const inactiveMethodField=(['continuation-st-anchor','continuation-establish-minutes'].includes(key)&&!sustained)||(key==='continuation-max-pullback-pct'&&sustained);
   const inactiveSwing=['continuation-swing-width','continuation-swing-lookback'].includes(key)&&v['continuation-price-structure']!=='true';
   const inactiveM1=key.startsWith('stock-m1-')&&key!=='stock-m1-crossover-confirmation'&&v['stock-m1-crossover-confirmation']!=='true';
-  field.disabled=noStock||m==='off'||(trendParameter&&v['continuation-stock-gate']!=='true')||inactiveMethodField||inactiveSwing||inactiveM1||(['range-minutes','confirmation-minutes'].includes(key)&&v['orb-gate']!=='true')||legacyStockKeys.includes(key)&&(m!=='custom'||key==='stock-break'&&v['stock-ema']==='false');
+  field.disabled=noStock||m==='off'||(trendParameter&&v['continuation-stock-gate']!=='true')||inactiveMethodField||inactiveSwing||inactiveM1||(key==='stock-st-minutes'&&v['stock-st-direction']!=='true')||(['range-minutes','confirmation-minutes'].includes(key)&&v['orb-gate']!=='true'&&v['orb-fade']!=='true')||legacyStockKeys.includes(key)&&(m!=='custom'||key==='stock-break'&&v['stock-ema']==='false');
 
  }
+ for(const key of ['min-active-bars','min-volume-15m','min-volume-1m','min-relative-volume'])c[key].field.disabled=m==='off'||v['volume-filter']!=='true';
  c['option-min-body-pct'].field.disabled=m==='off'||v['option-strong-confirmation']!=='true';
  c['option-max-initial-risk-pct'].field.disabled=m==='off'||v['option-flip-stop']!=='true';
  c['reversal-intraday-start'].field.disabled=m==='off'||v['reversal-intraday-wick-pullback']!=='true';

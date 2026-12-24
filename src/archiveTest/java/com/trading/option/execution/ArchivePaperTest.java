@@ -191,7 +191,7 @@ class ArchivePaperTest {
                 for(var p:s.positions.values()) if(p.submitted==timer.time.getEpochSecond()) reservations++;
 
                 var committed=s.positions.values().stream()
-                        .map(p->(p.fill==null?p.active.plan().limit():p.fill).movePointRight(2))
+                        .map(p->OptionLedger.notional(p.fill==null?p.active.plan().limit():p.fill,p.active.contracts()))
                         .reduce(java.math.BigDecimal.ZERO,java.math.BigDecimal::add);
                 minimumCash=minimumCash.min(s.initial.add(s.realized()).subtract(committed));
                 maxCommitted=maxCommitted.max(committed);

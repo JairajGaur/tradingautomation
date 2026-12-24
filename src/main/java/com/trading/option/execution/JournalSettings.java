@@ -19,8 +19,9 @@ final class JournalSettings {
         "min-premium","max-premium","target-pct","stop-buffer-pct","protection-steps","fresh-stock-stop",
         "min-stock-adx","require-new-flip-after-loss",
         "auto-distance","max-entry-gap-pct","skip-gap-pct","max-quote-age-ms",
-        "min-active-bars","min-volume-15m","min-volume-1m","min-relative-volume");
+        "min-active-bars","min-volume-15m","min-volume-1m","min-relative-volume","volume-filter","contracts");
     static final List<String> KEYS=DirectionRules.keys(BASE);
+    static final Set<String> LEGACY=Set.of("call-protection-steps","put-protection-steps");
     record Update(String revision,Map<String,String> changes,boolean reset) {}
     private final Map<String,String> baseline=new LinkedHashMap<>();
     private final ObjectMapper json=new ObjectMapper();
@@ -45,11 +46,21 @@ final class JournalSettings {
             var node=json.readTree(Files.readAllBytes(file));
             if(node==null || !node.isObject()) throw new IOException("Invalid journal settings");
             node.fields().forEachRemaining(e->{
-                if(!KEYS.contains(e.getKey()) || !e.getValue().isTextual()) throw new IllegalArgumentException("Unexpected journal field");
+                if((!KEYS.contains(e.getKey()) && !LEGACY.contains(e.getKey())) || !e.getValue().isTextual())
+                    throw new IllegalArgumentException("Unexpected journal field");
                 values.put(e.getKey(),e.getValue().textValue());
             });
         }
+        inheritProtection(values);
+        LEGACY.forEach(values::remove);
         install(values,validate(values));
+    }
+    private void inheritProtection(Map<String,String> values) {
+        String shared=values.get("protection-steps"), call=values.get("call-protection-steps"), put=values.get("put-protection-steps");
+        if(shared!=null && !shared.equals(baseline.get("protection-steps"))) return;
+        if(call!=null && put!=null && !call.equals(put)) throw new IllegalArgumentException("protection-steps");
+        if(call!=null) values.put("protection-steps",call);
+        else if(put!=null) values.put("protection-steps",put);
     }
     private static OptionEngine.Rules validate(Map<String,String> values) {
         for(var key:List.of("daily-profit-goal","daily-max-drawdown"))

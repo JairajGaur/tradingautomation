@@ -9,7 +9,7 @@ final class DirectionRules {
     static final Set<String> GLOBAL=Set.of("symbols","next-day-eligible","external-closures",
             "paper-guardrails","initial-balance","max-positions","daily-profit-goal","daily-max-drawdown",
             "max-positions-per-symbol","add-min-profit-pct","daily-trade-limit","daily-loss-limit","max-consecutive-losses","entry-start","roll-time",
-            "entry-end","exit-time","research-exit-minutes","max-quote-age-ms");
+            "entry-end","exit-time","research-exit-minutes","max-quote-age-ms","protection-steps","contracts");
     static final Map<String,String> DEFAULTS=Map.ofEntries(
             Map.entry("mode","stock"),Map.entry("orb-gate","legacy"),Map.entry("stock-ema","true"),Map.entry("stock-break","true"),
             Map.entry("stock-trend","true"),Map.entry("entry-st-period","7"),Map.entry("entry-st-factor","3"),
@@ -30,7 +30,9 @@ final class DirectionRules {
             Map.entry("stock-m1-swing-width","2"),Map.entry("stock-m1-swing-lookback","30"),
             Map.entry("continuation-min-agree","0"),Map.entry("continuation-st-period","7"),
             Map.entry("continuation-st-factor","2"),Map.entry("continuation-st-slope","true"),
-            Map.entry("continuation-max-pullback-pct","30"),Map.entry("continuation-min-stock-adx","-1"));
+            Map.entry("continuation-max-pullback-pct","30"),Map.entry("continuation-min-stock-adx","-1"),
+            Map.entry("stock-st-direction","false"),Map.entry("stock-st-minutes","5"),
+            Map.entry("orb-fade","false"));
     static List<String> fields(List<String> base) {
         var result=new ArrayList<>(base);
         result.addAll(DEFAULTS.keySet());

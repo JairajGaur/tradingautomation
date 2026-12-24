@@ -15,6 +15,7 @@ The checked policy uses **Fresh, Reversal, Continuation and Wick**. Automatic st
 | 3 · Continuation | `continuation` | Older flip followed by EMA20 pullback and breakout | CALL or PUT | Required |
 | 4 · Whack-a-Mole | `wick` | M5 stock upper wick followed by M1 breakdown | PUT only | Exempt |
 | Stock gate · Opening range breakout | `call-orb-gate` / `put-orb-gate` | Confirmed stock retest or continuation outside the opening range, in addition to an enabled option setup | CALL or PUT | Inherits setup rule |
+| Stock play · Opening range fade | `call-orb-fade` / `put-orb-fade` | Inside the opening range only: CALL reversal from the range low, or PUT rejection from the range high, plus an enabled option setup | CALL or PUT | Inherits setup rule |
 
 The ADX threshold defaults to 20. Setting it to zero disables the filter. ORB alerts and Option Vol ST alerts have independent rules. An alert or a chart indicator alone does not establish order eligibility.
 
@@ -37,7 +38,7 @@ The ADX threshold defaults to 20. Setting it to zero disables the filter. ORB al
 
 ### Contract and shared option gates
 
-The current roots are SPY, QQQ, IWM, SPCX, TSLA and NVDA. Each position is one long contract. The engine selects the nearest listed strike on the requested side, choosing the higher strike on a tie. From ATM it walks higher strikes for CALLs and lower strikes for PUTs.
+The current roots are SPY, QQQ, IWM, SPCX, TSLA and NVDA. Each position is a long ticket whose contract quantity comes from the account-level journal `contracts` setting (default 1). The engine selects the nearest listed strike on the requested side, choosing the higher strike on a tie. From ATM it walks higher strikes for CALLs and lower strikes for PUTs.
 
 | Check | Guarded journal rule |
 |---|---|
@@ -106,6 +107,17 @@ Select **Require confirmed stock ORB** separately for CALL and PUT under Stock p
 
 Legacy Play 5 selections and the previous opening range restriction inherit the new ORB gate. Saving an explicit directional gate value takes precedence.
 
+### Stock play · Opening range fade (optional)
+
+Select **Play opening-range fade** separately for CALL and PUT under Stock plays. It uses the same opening-range and confirmation minutes as the breakout gate. Default is off. Set the range to 15 minutes to use the 15-minute ORB. Option Only and Plain Option bypass stock gates. Fade alone cannot produce a trade.
+
+1. Build ORH and ORL from the same 09:30 range. Missing or zero-volume session minutes invalidate the check.
+2. This play works only while the completed stock close is still inside the range, from ORL through ORH inclusive. A close above ORH for a CALL, or below ORL for a PUT, ends the fade. The breakout ORB play then applies if that gate is on.
+3. CALL confirmation: a completed confirmation bar tests ORL, closes back above ORL, stays inside the range, and is green. PUT confirmation: a completed confirmation bar tests ORH, closes back below ORH, stays inside the range, and is red.
+4. The confirmed fade can support any later qualifying enabled option setup while the stock remains inside the range. Leaving the range resets the fade. Existing option, ST and ADX checks still apply.
+
+When both the breakout gate and the fade play are on, the stock must satisfy the play that matches location: fade inside the range, breakout ORB outside the range.
+
 ## Optional stock Supertrend controls
 
 Stock ST(7,3) uses completed source candles. Default frames are M1, M5, M15, M30 and M60. Include M1 and choose divisors of 60. Missing required history blocks level-dependent entries.
@@ -120,11 +132,11 @@ Stock ST(7,3) uses completed source candles. Default frames are M1, M5, M15, M30
 | Control | Current guarded behavior |
 |---|---|
 | Entry window | 09:30 start, 14:30 expiry roll, 15:45 entry cutoff, 15:50 liquidation. Roll, cutoff and liquidation move earlier on shortened sessions. |
-| Portfolio | Up to 3 simultaneous positions, including pending orders. One unresolved ticket per underlying. Candidates rank by recent aggregate option volume, then symbol. Check strategy cash and broker buying power before broker entry. |
+| Portfolio | Up to 3 simultaneous positions, including pending orders. One unresolved ticket per underlying. Each new ticket uses the account-level `contracts` quantity (default 1). Candidates rank by recent aggregate option volume, then symbol. Check strategy cash and broker buying power before broker entry. |
 | Pending order | Entry timeout defaults to 60 seconds. A cancellation request is supervised until the outcome is known. |
 | Initial stop | Option ST(7,2) × 0.95, rounded down to cents. The default buffer is 5%. |
 | Target | Entry limit × 1.50, rounded up to cents. |
-| Trailing protection | `protection-steps` (gain/floor pairs, floors may be negative, e.g. `10/-10,20/0,30/10,40/20`). |
+| Trailing protection | Account-level `protection-steps` shared by CALL and PUT (gain/floor pairs, floors may be negative, e.g. `10/-10,20/0,30/10,40/20`). |
 | Trailing protection (default) | Raise the stop when the buffered ST line or progressive lock is tighter. At +20%, +30% and +40% premium gains the default locks are entry, +10% and +20% respectively. Never lower the stop. |
 | Maximum hold | `max-hold-minutes` defaults to 30. The guarded lifecycle counts from submission, including time awaiting a fill. |
 | Daily profit | $250 realized gross profit halts new entries and requests pending-entry cancellation. Filled positions retain normal management. |

@@ -97,6 +97,46 @@ final class StockContext {
         return confirmed;
     }
 
+    // Fade is an inside-range play. CALL reversal tests ORL and closes back
+    // inside. PUT rejection tests ORH and closes back inside. A close outside
+    // the range ends the fade so the breakout ORB play can take over.
+    static boolean insideRange(BigDecimal close,BigDecimal low,BigDecimal high) {
+        return close.compareTo(low)>=0 && close.compareTo(high)<=0;
+    }
+    static Opening fade(List<Candle> bars,OptionLimits cfg,int direction) {
+        if(direction!=1 && direction!=-1) throw new IllegalArgumentException("direction");
+        var last=bars.get(bars.size()-1);
+        var day=last.timestamp().atZone(ET).toLocalDate();
+        var start=day.atTime(9,30).atZone(ET).toInstant();
+        var session=bars.stream().filter(c->!c.timestamp().isBefore(start)).toList();
+        int range=cfg.rangeMinutes, step=cfg.confirmationMinutes;
+        if(session.size()<=range) return INSIDE;
+        for(int i=0;i<session.size();i++)
+            if(!session.get(i).timestamp().equals(start.plusSeconds(60L*i)) || session.get(i).volume()<=0) return INSIDE;
+        var levels=OrbBacktester.openingRange(List.of(aggregate(session.subList(0,range))),day);
+        var line=direction>0?levels.low():levels.high();
+        var waiting=new Opening(direction,line,null,null);
+        Opening confirmed=waiting;
+        for(int i=range;i+step<=session.size();i+=step) {
+            var bar=aggregate(session.subList(i,i+step));
+            if(!insideRange(bar.close(),levels.low(),levels.high())) {
+                confirmed=waiting;
+                continue;
+            }
+            boolean tested=direction>0?bar.low().compareTo(line)<=0:bar.high().compareTo(line)>=0;
+            boolean turned=bar.close().compareTo(bar.open())==direction;
+            boolean held=direction>0?bar.close().compareTo(line)>0:bar.close().compareTo(line)<0;
+            if(confirmed.key()==null && tested && turned && held)
+                confirmed=new Opening(direction,line,bar.ticker()+"-fade-"+direction+"-"+bar.timestamp(),
+                        direction>0?"reversal":"rejection");
+        }
+        int completeEnd=range+((session.size()-range)/step)*step;
+        for(int i=completeEnd;i<session.size();i++)
+            if(!insideRange(session.get(i).close(),levels.low(),levels.high())) return waiting;
+        if(!insideRange(last.close(),levels.low(),levels.high())) return waiting;
+        return confirmed;
+    }
+
     record Level(int minutes,int support,BigDecimal price,BigDecimal broken,long breakout,int rejection,long confirmedAt) {}
     private final BigDecimal spot;
     private final List<Level> levels=new ArrayList<>();
@@ -130,6 +170,22 @@ final class StockContext {
             i+=count-1;
         }
         return input;
+    }
+
+    /** Completed-bucket stock ST(7,2) direction: 1 UP, -1 DOWN, 0 unavailable. */
+    static int stDirection(List<Candle> m1,int minutes) {
+        if(m1.isEmpty() || minutes<1 || 60%minutes!=0) return 0;
+        var last=m1.get(m1.size()-1);
+        long end=last.timestamp().getEpochSecond()+60;
+        long anchor=last.timestamp().atZone(ET).toLocalDate().atTime(9,30).atZone(ET).toEpochSecond();
+        var buckets=completedBuckets(m1,minutes,1,end,anchor);
+        if(buckets.size()<8) return 0;
+        long period=60L*minutes;
+        long expected=end-Math.floorMod(end-anchor,period)-period;
+        if(buckets.get(buckets.size()-1).timestamp().getEpochSecond()!=expected) return 0;
+        var point=SupertrendCalculator.latest(buckets,7,BigDecimal.valueOf(2));
+        if(point==null || point.candle().volume()<=0) return 0;
+        return point.direction()==UP?1:-1;
     }
 
     static Level level(List<Candle> bars,int minutes,int source,long end) {

@@ -64,6 +64,63 @@ class StockContextTest {
         }
     }
 
+    @Test void openingRangeFadeConfirmsCallReversalAndPutRejection() {
+        var cfg=new OptionLimits(Map.of("range-minutes","5","confirmation-minutes","1")::get);
+        for(int side:List.of(1,-1)) {
+            var bars=new ArrayList<Candle>();
+            for(int i=0;i<5;i++) {
+                bars.add(bar(i,100,101,99,100));
+                assertNull(StockContext.fade(bars,cfg,side).keyFor(side));
+            }
+            bars.add(side>0?bar(5,100,101,99,100):bar(5,100,101,99,100));
+            assertNull(StockContext.fade(bars,cfg,side).keyFor(side));
+            bars.add(side>0?bar(6,99,101,98,101):bar(6,101,102,99,99));
+            var confirmed=StockContext.fade(bars,cfg,side);
+            assertEquals(side,confirmed.side());
+            assertEquals(side>0?"reversal":"rejection",confirmed.pattern());
+            assertEquals(confirmed.key(),confirmed.keyFor(side));
+            bars.add(side>0?bar(7,100,101,100,100):bar(7,100,100,99,100));
+            assertEquals(confirmed.key(),StockContext.fade(bars,cfg,side).keyFor(side));
+            bars.add(side>0?bar(8,100,102,100,102):bar(8,100,100,97,97));
+            assertNull(StockContext.fade(bars,cfg,side).keyFor(side));
+            assertNull(confirmed.keyFor(-side));
+        }
+        var incomplete=new ArrayList<Candle>();
+        for(int i=0;i<5;i++) incomplete.add(bar(i,100,101,99,100));
+        incomplete.remove(2);
+        incomplete.add(bar(5,99,101,98,101));
+        assertNull(StockContext.fade(incomplete,cfg,1).keyFor(1));
+        var fifteen=new OptionLimits(Map.of("range-minutes","15","confirmation-minutes","1")::get);
+        var range=new ArrayList<Candle>();
+        for(int i=0;i<15;i++) range.add(bar(i,100,101,99,100));
+        assertNull(StockContext.fade(range,fifteen,1).keyFor(1));
+        range.add(bar(15,99,101,98,101));
+        assertEquals("reversal",StockContext.fade(range,fifteen,1).pattern());
+        assertNull(StockContext.fade(range,fifteen,-1).keyFor(-1));
+        range.set(15,bar(15,101,102,99,99));
+        assertEquals("rejection",StockContext.fade(range,fifteen,-1).pattern());
+        assertNull(StockContext.fade(range,fifteen,1).keyFor(1));
+        range.add(bar(16,99,99,97,97));
+        assertNull(StockContext.fade(range,fifteen,-1).keyFor(-1));
+    }
+    @Test void stockPlayBlockAcceptsBreakoutOrFadeIndependently() {
+        var fadeOnly=new OptionLimits(Map.of("call-orb-gate","false","put-orb-gate","false",
+                "call-orb-fade","true","put-orb-fade","true")::get);
+        var both=new OptionLimits(Map.of("call-orb-gate","true","put-orb-gate","true",
+                "call-orb-fade","true","put-orb-fade","true")::get);
+        var fade=new StockContext.Opening(1,BigDecimal.valueOf(99),"SPY-fade-1","reversal");
+        var inside=StockContext.INSIDE;
+        assertEquals("Stock ORB fade not confirmed",OptionEngine.stockPlayBlock(fadeOnly.call,1,null,inside));
+        assertNull(OptionEngine.stockPlayBlock(fadeOnly.call,1,null,fade));
+        assertEquals("Stock ORB not confirmed",OptionEngine.stockPlayBlock(both.call,1,inside,inside));
+        assertNull(OptionEngine.stockPlayBlock(both.call,1,inside,fade));
+        var breakout=new StockContext.Opening(1,BigDecimal.valueOf(101),"SPY-1","retest");
+        assertNull(OptionEngine.stockPlayBlock(both.call,1,breakout,inside));
+        var inherited=new OptionLimits(k->null);
+        assertFalse(inherited.call.orbFade || inherited.put.orbFade);
+        var option=new OptionLimits(Map.of("call-mode","option","call-orb-fade","true")::get);
+        assertFalse(option.call.orbFade);
+    }
     @Test void confirmationWaitsForWholeConfiguredBucket() {
         var cfg=new OptionLimits(Map.of("range-minutes","10","confirmation-minutes","5")::get);
         var bars=new ArrayList<Candle>();

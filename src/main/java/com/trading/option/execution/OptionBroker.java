@@ -7,9 +7,14 @@ import java.util.UUID;
 
 /** Execution boundary. The shared engine owns the portfolio and every trading decision. */
 abstract class OptionBroker {
-    record Ticket(String group, String entry, String target, String stop, OptionPlan plan) {
+    record Ticket(String group, String entry, String target, String stop, OptionPlan plan, int contracts) {
+        Ticket {
+            if(contracts<1) contracts=1;
+        }
         private static String id() { return UUID.randomUUID().toString().replace("-", ""); }
-        static Ticket newTicket(OptionPlan plan) { return new Ticket(id(), id(), id(), id(), plan); }
+        static Ticket newTicket(OptionPlan plan) { return newTicket(plan,1); }
+        static Ticket newTicket(OptionPlan plan,int contracts) { return new Ticket(id(), id(), id(), id(), plan, contracts); }
+        BigDecimal quantity() { return BigDecimal.valueOf(contracts); }
     }
 
     record Detail(String id, String status, BigDecimal price, BigDecimal filled, String role, BigDecimal average,
@@ -17,8 +22,9 @@ abstract class OptionBroker {
         Detail(String id,String status,BigDecimal price,BigDecimal filled,String role,BigDecimal average) {
             this(id,status,price,filled,role,average,null);
         }
-        boolean complete() {
-            return "FILLED".equals(status) && filled!=null && filled.compareTo(BigDecimal.ONE)==0;
+        boolean complete() { return complete(1); }
+        boolean complete(int contracts) {
+            return "FILLED".equals(status) && filled!=null && filled.compareTo(BigDecimal.valueOf(Math.max(contracts,1)))==0;
         }
         boolean dead() {
             return Set.of("CANCELLED","CANCELED","REJECTED","EXPIRED").contains(status)
@@ -36,7 +42,7 @@ abstract class OptionBroker {
     }
 
     void check(Ticket t, Snapshot s) {
-        if (!"FILLED".equals(s.entry.status()) || s.entry.filled() == null || s.entry.filled().compareTo(BigDecimal.ONE) != 0
+        if (!s.entry.complete(t.contracts())
                 || !"MASTER".equals(s.entry.role()) || !s.target.working() || !s.stop.working()
                 || !"STOP_PROFIT".equals(s.target.role()) || !"STOP_LOSS".equals(s.stop.role())
                 || s.target.price() == null || s.stop.price() == null

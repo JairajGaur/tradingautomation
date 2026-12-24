@@ -267,6 +267,21 @@ abstract class OptionEngine {
                 .orElseThrow(()->new IllegalArgumentException("Missing stock minute at option flip"));
     }
 
+    static String stockPlayBlock(OptionLimits limits,int direction,StockContext.Opening opening,StockContext.Opening fade) {
+        boolean breakout=opening!=null && opening.keyFor(direction)!=null;
+        boolean reversed=fade!=null && fade.keyFor(direction)!=null;
+        if(limits.rangeGate && limits.orbFade) return breakout || reversed?null:"Stock ORB not confirmed";
+        if(limits.rangeGate && !breakout) return "Stock ORB not confirmed";
+        if(limits.orbFade && !reversed) return "Stock ORB fade not confirmed";
+        return null;
+    }
+    static String stockPlayPrefix(OptionLimits limits,int direction,StockContext.Opening opening,StockContext.Opening fade) {
+        if(limits.orbFade && fade!=null && fade.keyFor(direction)!=null
+                && !(limits.rangeGate && opening!=null && opening.keyFor(direction)!=null))
+            return "Stock ORB fade confirmed · ";
+        return limits.rangeGate?"Stock ORB confirmed · ":"";
+    }
+
     private OptionPlan plan(String symbol, BigDecimal limit, String key, OptionLedger.State state) {
         var today=LocalDate.now(clock);
         boolean laterReplay=paperUniverse() && replayExpiry()!=null && replayExpiry().isAfter(today);
@@ -281,9 +296,15 @@ abstract class OptionEngine {
         var stock=completed(bars(c.underlying()),last,limits.stockEma?600:1);
         if(stock.get(stock.size()-1).close().signum()<=0) throw new IllegalArgumentException("Invalid spot");
         int direction=c.type()==com.trading.option.OptionContract.Type.CALL ? 1 : -1;
+        if(limits.stockStDirection) {
+            int stockSt=StockContext.stDirection(stock,limits.stockStMinutes);
+            if(stockSt==0) throw new IllegalArgumentException("Stock ST unavailable");
+            if(stockSt!=direction) throw new IllegalArgumentException("Stock ST direction");
+        }
         var opening=limits.rangeGate?StockContext.opening(stock,limits):null;
-        if(opening!=null && opening.keyFor(direction)==null)
-            throw new IllegalArgumentException("Stock ORB not confirmed");
+        var fade=limits.orbFade?StockContext.fade(stock,limits,direction):null;
+        String stockPlay=stockPlayBlock(limits,direction,opening,fade);
+        if(stockPlay!=null) throw new IllegalArgumentException(stockPlay);
         if(limits.continuationStockGate && key.startsWith(symbol+"-continuation-")) {
             var result=continuationCheck(stock,limits,direction);
             if(!result.accepted()) throw new IllegalArgumentException(result.reason());
@@ -339,7 +360,7 @@ abstract class OptionEngine {
         if(!(broker.supportsIndependentAddons() && book.state.canAdd(symbol,signal)))
             broker.checkExposure(com.trading.option.OptionContract.parse(symbol));
         else broker.checkAddonExposure(com.trading.option.OptionContract.parse(symbol),book.state.openSymbols());
-        var ticket=Ticket.newTicket(plan);
+        var ticket=Ticket.newTicket(plan,rules.limits().contracts);
         arm(true);
         require(last.equals(lastBar()));
         var expiry=com.trading.option.OptionContract.parse(symbol).expiry();
@@ -436,9 +457,15 @@ abstract class OptionEngine {
                     var stock=completed(bars(etf),last,limits.stockEma?600:1);
                     var spot=stock.get(stock.size()-1).close();
                     require(spot.signum()>0);
-                    if(limits.rangeGate && StockContext.opening(stock,limits).keyFor(direction)==null) {
-                        diagnostics.put(label,"Stock ORB not confirmed");continue;
+                    if(limits.stockStDirection) {
+                        int stockSt=StockContext.stDirection(stock,limits.stockStMinutes);
+                        if(stockSt==0) {diagnostics.put(label,"Stock ST unavailable");continue;}
+                        if(stockSt!=direction) {diagnostics.put(label,"Stock ST direction");continue;}
                     }
+                    var opening=limits.rangeGate?StockContext.opening(stock,limits):null;
+                    var fade=limits.orbFade?StockContext.fade(stock,limits,direction):null;
+                    String stockPlay=stockPlayBlock(limits,direction,opening,fade);
+                    if(stockPlay!=null) {diagnostics.put(label,stockPlay);continue;}
                     BigDecimal stockAdx=null;
                     boolean adxChecked=false;
                     var rejection=limits.setups.contains("wick") ? OptionSignals.rejection(stock) : null;
@@ -522,7 +549,7 @@ abstract class OptionEngine {
                         signals.add(signal);
                     }
                     String detail=reasons.isEmpty()?"No eligible contracts":String.join(" · ",reasons.entrySet().stream().map(e->e.getKey()+" ×"+e.getValue()).toList());
-                    diagnostics.put(label,(limits.rangeGate?"Stock ORB confirmed · ":"")+detail);
+                    diagnostics.put(label,stockPlayPrefix(limits,direction,opening,fade)+detail);
                 } catch(RuntimeException unavailable) { diagnostics.put(label,"Data unavailable");state.gaps++; }
             }
         }

@@ -423,6 +423,52 @@ class OptionPortfolioTest {
         }
     }
 
+    @Test void stockStDirectionGatePlaysCallOnUpAndPutOnDown() throws Exception {
+        var fixture=engine(0,true);
+        for(boolean gate:List.of(false,true)) {
+            var dir=Files.createTempDirectory(directory,"stock-st");
+            var worker=new TestPaperEngine(fixture.clock,dir) {
+                @Override boolean listed(String root,LocalDate d) { return true; }
+                @Override List<String> chain(String root,LocalDate d) { return fixture.chain(root,d); }
+                @Override List<Candle> data(String symbol) {
+                    if(symbol.length()<=4) return fixture.data(symbol);
+                    return fixture.data("SPY261218C00100000").stream().map(b->new Candle(symbol,b.timestamp(),
+                            b.open(),b.high(),b.low(),b.close(),b.volume())).toList();
+                }
+            };
+            worker.rules=OptionEngine.Rules.from(Map.ofEntries(Map.entry("symbols","SPY"),
+                    Map.entry("call-mode","custom"),Map.entry("put-mode","custom"),
+                    Map.entry("call-stock-ema","false"),Map.entry("put-stock-ema","false"),
+                    Map.entry("call-stock-trend","false"),Map.entry("put-stock-trend","false"),
+                    Map.entry("call-min-stock-adx","0"),Map.entry("put-min-stock-adx","0"),
+                    Map.entry("call-stock-st-direction",Boolean.toString(gate)),
+                    Map.entry("put-stock-st-direction",Boolean.toString(gate)))::get);
+            assertEquals(1,StockContext.stDirection(worker.data("SPY"),5));
+            assertNotNull(worker.preview("SPY261218C00100000",new BigDecimal("0.41")));
+            if(gate) assertThrows(IllegalArgumentException.class,()->worker.preview("SPY261218P00098000",new BigDecimal("0.41")));
+            else assertNotNull(worker.preview("SPY261218P00098000",new BigDecimal("0.41")));
+            try(var book=new OptionLedger(dir,day,json)) {
+                book.state.mode="PAPER";
+                worker.cycle(book,new PaperOptionBroker(book.state,worker.rules),true,true,true);
+                assertTrue(book.state.positions.containsKey("SPY"));
+                assertTrue(book.state.positions.get("SPY").signal.contains("C00100000"));
+                if(gate) assertEquals("Stock ST direction",worker.lastScan.get("SPY PUT"));
+            }
+        }
+        var option=new TestPaperEngine(fixture.clock,directory) {
+            @Override boolean listed(String root,LocalDate d) { return true; }
+            @Override List<String> chain(String root,LocalDate d) { return fixture.chain(root,d); }
+            @Override List<Candle> data(String symbol) {
+                if(symbol.length()<=4) return fixture.data(symbol);
+                return fixture.data("SPY261218C00100000").stream().map(b->new Candle(symbol,b.timestamp(),
+                        b.open(),b.high(),b.low(),b.close(),b.volume())).toList();
+            }
+        };
+        option.rules=OptionEngine.Rules.from(Map.of("symbols","SPY","put-mode","option",
+                "put-stock-st-direction","true")::get);
+        assertNotNull(option.preview("SPY261218P00098000",new BigDecimal("0.41")));
+    }
+
     @Test void stockOrbGateBlocksInsideRangeCallOnlyWhenEnabled() throws Exception {
         var fixture=engine(0);
         for(boolean gate:List.of(false,true)) {
@@ -579,6 +625,23 @@ class OptionPortfolioTest {
         assertTrue(OptionSignals.evaluate(symbol,bars,null,false,plain.put).key().contains("-plain-"));
         bars.remove(70);
         assertNull(OptionSignals.evaluate(symbol,bars,null,false,plain.put));
+    }
+
+    @Test void volumeFilterCanBeDisabledWithoutSkippingMissingMinutes() {
+        String symbol="SPY261218C00100000";
+        var bars=new ArrayList<Candle>();
+        for(int i=-75;i<0;i++) bars.add(bar(symbol,i,i< -3?40:i==-3?45:i==-2?50:60));
+        var last=bars.get(74);
+        bars.set(74,new Candle(symbol,last.timestamp(),last.open(),last.high(),last.low(),last.close(),1));
+        assertNull(OptionSignals.evaluate(symbol,bars,null,false));
+        var off=new OptionLimits(Map.of("volume-filter","false")::get);
+        assertFalse(off.volumeFilter);
+        assertNotNull(OptionSignals.evaluate(symbol,bars,null,false,off));
+        var putOff=new OptionLimits(Map.of("put-volume-filter","false")::get);
+        assertTrue(putOff.call.volumeFilter);
+        assertFalse(putOff.put.volumeFilter);
+        bars.remove(70);
+        assertNull(OptionSignals.evaluate(symbol,bars,null,false,off));
     }
 
     @Test void freshBreakoutForEachSideAndUnderlying() {

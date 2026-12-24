@@ -88,6 +88,10 @@ class OptionExecutionTest {
             assertEquals("1",o.get("quantity"));
             assertEquals("CALL",json.valueToTree(o).at("/legs/0/option_type").asText());
         }
+        for (var o : WebullOptionOrders.bracket(WebullOptionOrders.Ticket.newTicket(plan(),3))) {
+            assertEquals("3",o.get("quantity"));
+            assertEquals("3",json.valueToTree(o).at("/legs/0/quantity").asText());
+        }
     }
 
     @Test void validatesPutDirectionDistanceExpiryAndPrice() {

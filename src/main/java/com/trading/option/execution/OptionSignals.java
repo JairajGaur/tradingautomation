@@ -200,9 +200,9 @@ final class OptionSignals {
             volume+=c.volume();
             if (c.volume()>0) active++;
         }
-        if (active<limits.active || volume<limits.minVolume || b.volume()<limits.lastVolume
+        if (limits.volumeFilter && (active<limits.active || volume<limits.minVolume || b.volume()<limits.lastVolume
                 || BigDecimal.valueOf(b.volume()).multiply(BigDecimal.valueOf(15))
-                .compareTo(BigDecimal.valueOf(volume).multiply(limits.relativeVolume))<=0) return blocked(reject,"Volume");
+                .compareTo(BigDecimal.valueOf(volume).multiply(limits.relativeVolume))<=0)) return blocked(reject,"Volume");
         var st=supertrend(bars,limits);
         if (st.get(n).direction()!=UP || st.get(n-1).direction()!=UP
                 || st.get(n).supertrend().compareTo(st.get(n-1).supertrend())<=0) return blocked(reject,"Supertrend direction or slope");

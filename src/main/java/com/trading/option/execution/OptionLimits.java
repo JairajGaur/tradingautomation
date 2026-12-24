@@ -11,7 +11,7 @@ final class OptionLimits {
     final List<String> symbols,nextDay,setups;
     final LocalTime start,reversalIntradayStart;
     final boolean paperGuardrails,autoDistance,freshStockStop;
-    final boolean rangeGate,levels,levelExits,reconcileExternal;
+    final boolean rangeGate,orbFade,levels,levelExits,reconcileExternal;
     final int rangeMinutes,confirmationMinutes;
     final List<Integer> frames;
     final BigDecimal rewardRisk;
@@ -28,7 +28,8 @@ final class OptionLimits {
     final boolean requireNewFlipAfterLoss;
     final int dailyTrades,lossStreak;
     final BigDecimal dailyLoss;
-    final int depth,itm,positions,holdMinutes,quoteAge,active,minVolume,lastVolume,paperExitMinutes,orderSeconds,lateRetries;
+    final int depth,itm,positions,contracts,holdMinutes,quoteAge,active,minVolume,lastVolume,paperExitMinutes,orderSeconds,lateRetries;
+    final boolean volumeFilter;
     final BigDecimal initial,minPremium,maxPremium,target,buffer,waitGap,skipGap,relativeVolume;
     record Step(int gain,int lock) {}
     final List<Step> steps;
@@ -40,7 +41,8 @@ final class OptionLimits {
     /** Open positions allowed for one underlying, never more than max-positions. */
     int symbolLimit(String root) { return Math.min(symbolLimits.getOrDefault(root,1),positions); }
     final String mode,entryPrice;
-    final boolean stockEma,stockBreak,stockTrend,plain,stockFilters;
+    final boolean stockEma,stockBreak,stockTrend,plain,stockFilters,stockStDirection;
+    final int stockStMinutes;
     final int entryPeriod,stopPeriod,fast,slow,greenBars;
     final BigDecimal entryFactor,stopFactor;
     OptionLimits side(int direction) { return direction>0?call:put; }
@@ -73,6 +75,9 @@ final class OptionLimits {
         stockEma=(config.flag("stock-ema","true") || !custom) && stockFilters;
         stockBreak=(config.flag("stock-break","true") || !custom) && stockEma;
         stockTrend=(config.flag("stock-trend","true") || !custom) && stockFilters;
+        stockStDirection=config.flag("stock-st-direction","false") && stockFilters;
+        stockStMinutes=config.number("stock-st-minutes",5,1,60);
+        if(60%stockStMinutes!=0) throw new IllegalArgumentException("stock-st-minutes");
         entryPeriod=config.number("entry-st-period",7,1,50);
         stopPeriod=config.number("stop-st-period",7,1,50);
         entryFactor=config.decimal("entry-st-factor","3");
@@ -97,6 +102,7 @@ final class OptionLimits {
             default -> throw new IllegalArgumentException("orb-gate");
         };
         rangeGate=stockFilters && orbGate;
+        orbFade=config.flag("orb-fade","false") && stockFilters;
         rangeMinutes=config.number("range-minutes",5,1,60);
         confirmationMinutes=config.number("confirmation-minutes",1,1,30);
         if(rangeMinutes%confirmationMinutes!=0) throw new IllegalArgumentException("Confirmation must divide opening range");
@@ -167,6 +173,7 @@ final class OptionLimits {
         depth=config.number("max-otm",2,0,20);
         itm=config.number("itm-strikes",0,0,com.trading.option.OptionContract.MAX_ITM_STRIKES); // in-the-money strikes scanned inside the at-the-money strike
         positions=config.number("max-positions",3,1,100);
+        contracts=config.number("contracts",1,1,100);
         // Per-symbol position limit, e.g. "SPY=3,QQQ=2". Unlisted symbols allow 1; max-positions caps every value.
         var perSymbol=new LinkedHashMap<String,Integer>();
         for(String item:config.get("max-positions-per-symbol","").split(",",-1)) {
@@ -187,6 +194,7 @@ final class OptionLimits {
         active=config.number("min-active-bars",12,0,15);
         minVolume=config.number("min-volume-15m",100,0,Integer.MAX_VALUE);
         lastVolume=config.number("min-volume-1m",10,1,Integer.MAX_VALUE);
+        volumeFilter=config.flag("volume-filter","true");
         paperExitMinutes=config.number("research-exit-minutes",1,1,209);
         orderSeconds=config.number("entry-timeout-seconds",60,1,60);
         // Rescans of the same bar while the stock or a strike is missing its latest minute. 0 disables.

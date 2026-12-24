@@ -14,6 +14,9 @@ import static java.nio.file.StandardOpenOption.*;
 /** One account lock, one cash balance, independent ticket state for each ETF. */
 final class OptionLedger implements AutoCloseable {
     static String root(Ticket t) { return OptionContract.parse(t.plan().symbol()).underlying(); }
+    static BigDecimal notional(BigDecimal premium,int contracts) {
+        return premium.movePointRight(2).multiply(BigDecimal.valueOf(Math.max(contracts,1)));
+    }
     record Trade(Ticket ticket,String signal,long opened,long closed,BigDecimal entry,BigDecimal exit,
                  String reason,BigDecimal pnl) {}
     static final class Position {
@@ -67,7 +70,7 @@ final class OptionLedger implements AutoCloseable {
             for (var p:positions.values()) {
                 var price=p.riskPrice();
                 if(price!=null && p.fill!=null)
-                    value=value.add(price.subtract(p.fill).movePointRight(2));
+                    value=value.add(notional(price.subtract(p.fill),p.active.contracts()));
             }
             return value;
         }
@@ -157,9 +160,9 @@ final class OptionLedger implements AutoCloseable {
             var cash=initial.add(realized());
             for (var p:positions.values()) {
                 var cost=p.fill==null?p.active.plan().limit():p.fill;
-                cash=cash.subtract(cost.movePointRight(2));
+                cash=cash.subtract(notional(cost,p.active.contracts()));
             }
-            return plan.limit().movePointRight(2).compareTo(cash)<=0;
+            return notional(plan.limit(),limits().contracts).compareTo(cash)<=0;
         }
 
         boolean rootOccupied(String etf) {
@@ -262,7 +265,7 @@ final class OptionLedger implements AutoCloseable {
         void finish(Position p,BigDecimal exit,long now,String reason) {
             release(p,exit==null);
             if(exit==null) return;
-            var trade=new Trade(p.active,p.signal,p.opened,now,p.fill,exit,reason,exit.subtract(p.fill).movePointRight(2));
+            var trade=new Trade(p.active,p.signal,p.opened,now,p.fill,exit,reason,notional(exit.subtract(p.fill),p.active.contracts()));
             trades.add(trade);
             if(positions.isEmpty()) markEquity();
             messages.add(OptionReport.exit(mode,trade,initial.add(realized())));
