@@ -44,6 +44,10 @@ final class OptionSessionPolicy {
             result.put(side+"OrbGate",String.valueOf(profile.rangeGate));
             result.put(side+"RangeGate",String.valueOf(profile.rangeGate));
             result.put(side+"OrbFade",String.valueOf(profile.orbFade));
+            result.put(side+"OrbStMinutes",String.valueOf(profile.orbStMinutes));
+            result.put(side+"OrbFadeStMinutes",String.valueOf(profile.orbFadeStMinutes));
+            result.put(side+"RangeMinutes",String.valueOf(profile.rangeMinutes));
+            result.put(side+"OrbFadeRangeMinutes",String.valueOf(profile.orbFadeRangeMinutes));
             result.put(side+"MinStockAdx",String.valueOf(profile.minStockAdx));
             result.put(side+"ContinuationStockGate",String.valueOf(profile.continuationStockGate));
             result.put(side+"ContinuationMethod",profile.continuationMethod);
@@ -88,9 +92,11 @@ final class OptionSessionPolicy {
         result.put("start",limits.start.toString());
         result.put("roll",research?"OFF":rules.roll().toString());
         result.put("goal",research?"OFF":rules.goal().toPlainString());
+        result.put("stopAfterTarget",research?"OFF":String.valueOf(limits.stopAfterTarget));
         result.put("maxDrawdown",research?"OFF":rules.maxDrawdown().toPlainString());
         result.put("maxPositions",research?"OFF":String.valueOf(limits.positions));
         result.put("contracts",String.valueOf(limits.contracts));
+        result.put("sizeByRisk",String.valueOf(limits.sizeByRisk));
         result.put("maxHoldMinutes",research?"OFF":String.valueOf(limits.holdMinutes));
         result.put("minStockAdx",String.valueOf(limits.minStockAdx));
         result.put("requireNewFlipAfterLoss",String.valueOf(limits.requireNewFlipAfterLoss));

@@ -102,17 +102,22 @@ function protectionEditor(initial){
 const groups=[
  ['Strategy',
  ['mode','Trading mode']],
- ['Stock plays · Eastern',
- ['orb-gate','Require confirmed stock ORB','On requires a confirmed breakout and a qualifying option setup. Off lets option setups trigger independently of the range.'],
- ['orb-fade','Play opening-range fade','Works only while the stock close is inside the opening range. CALL needs a reversal from the range low. PUT needs a rejection from the range high. A close outside the range ends this play so the breakout ORB can apply. Default off.'],
- ['range-minutes','Opening range (minutes)','1–60 from 09:30'],
- ['confirmation-minutes','ORB confirmation (minutes)','1–30, must divide the opening range.']],
+ ['Opening range · 9:30 AM Eastern',
+ ['confirmation-minutes','How large is the confirmation candle?','Minutes. Default 1. Allowed 1–30. This number must fit evenly into both opening ranges, for example 1 with a 15-minute breakout range and a 5-minute fade range.']],
+ ['Breakout outside the range',
+ ['orb-gate','Allow breakout trades outside the range?','On: CALL needs a confirmed move above the range high. PUT needs a confirmed move below the range low. An option setup must also qualify. Off: option setups can trade without this breakout check.'],
+ ['range-minutes','How long is the breakout opening range?','Minutes after 9:30 AM Eastern. Default 5. Use 15 for the first 15 minutes. Allowed 1–60. Fade has its own range length.'],
+ ['orb-st-minutes','Breakout Supertrend candle (minutes)','Used only after a breakout is confirmed and the stock Supertrend side gate is on. Default 5. Choose 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, or 60. This is separate from the regular stock Supertrend candle.']],
+ ['Fade inside the range',
+ ['orb-fade','Allow fade trades inside the range?','On: CALL needs a bounce from the range low. PUT needs a rejection from the range high. This works only while price is still inside the fade range. A close outside that range ends the fade. Default off.'],
+ ['orb-fade-range-minutes','How long is the fade opening range?','Minutes after 9:30 AM Eastern. Allowed 1–60. Use 5 for the first 5 minutes, or 15 for the first 15 minutes. This can differ from the breakout range.'],
+ ['orb-fade-st-minutes','Fade Supertrend candle (minutes)','Used only after a fade is confirmed and the stock Supertrend side gate is on. Default 5. Choose 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, or 60. This is separate from the breakout and regular stock Supertrend candles.']],
  ['Option plays',
  ['setups','Enabled option setups']],
  ['Stock indicators',
  ['stock-ema','M1 EMA600 direction'],['stock-break','M15 break and M5 confirmation','Requires EMA600 direction.'],['stock-trend','M15 EMA9/20 direction'],
- ['stock-st-direction','Stock Supertrend side gate','UP plays CALL and DOWN plays PUT on the completed stock timeframe below. Default off. Missing completed buckets block that side.'],
- ['stock-st-minutes','Stock Supertrend timeframe (minutes)','Default 5. Must divide 60. Uses completed buckets aligned from 09:30 ET and stock ST 7/2.'],
+ ['stock-st-direction','Require stock Supertrend to match the trade?','On: Supertrend up allows CALL, Supertrend down allows PUT. Default off. A missing completed candle blocks that side.'],
+ ['stock-st-minutes','Regular stock Supertrend candle (minutes)','Default 5. Choose 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, or 60. Used when the side gate above is on and the trade is not an opening-range breakout or fade.'],
  ['stock-m1-crossover-confirmation','M1 EMA9/20 and swing confirmation alternative','An earlier stock EMA cross with aligned price and confirmed swing structure can substitute for option crossover timing.'],
  ['stock-m1-reversal-no-retest','Allow stock-confirmed Reversal without option EMA20 retest','Requires a new option ST flip and strong close above the preceding high.'],
  ['stock-m1-swing-width','M1 swing confirmation bars','Completed bars on either side of the stock pivot.'],
@@ -154,10 +159,12 @@ const groups=[
  ['paper-guardrails','Apply guardrails in paper mode','No effect on live or sandbox'],
  ['initial-balance','New journal balance ($)','Existing balances carry forward'],
  ['max-positions','Concurrent positions','Includes pending entries'],
- ['contracts','Contracts per ticket','Account-level quantity for every new CALL and PUT ticket. Open tickets keep the quantity they were entered with. Default 1. Range 1–100.'],
+ ['contracts','Contracts per ticket','Account-level quantity for every new CALL and PUT ticket. Open tickets keep the quantity they were entered with. When size-by-risk is on, this is the maximum. Default 1. Range 1–100.'],
+ ['size-by-risk','Size the ticket from stop risk and buying power','When on, take the largest quantity up to Contracts per ticket whose premium fits buying power and strategy cash, and whose stop-loss dollars fit the remaining daily drawdown. If 2 contracts do not fit, try 1. If 1 does not fit, skip the entry. Off keeps the fixed Contracts per ticket quantity. Default off.'],
  ['max-positions-per-symbol','Positions per symbol','SYMBOL=count, comma-separated, e.g. SPY=3. Unlisted symbols allow 1. Capped by concurrent positions. Extra positions need a filled Fresh first position, a different contract, and the most recent position still in its option Supertrend break and in profit. Fresh, Reversal or Continuation, either side.'],
  ['add-min-profit-pct','Add-on minimum profit (%)','The most recent position on the symbol must be up at least this much (from its fill, at the latest completed bar) before another is added. 0 means any profit.'],
  ['daily-profit-goal','Realized profit goal ($)'],['daily-max-drawdown','Daily drawdown ($)','Triggers supervised liquidation'],
+ ['stop-after-target','Stop trading after a profit target','When on, the first closed trade that hits its profit target halts new entries for the session. Open positions stay managed. Off keeps trading after a target exit. Default off.'],
  ['daily-trade-limit','Daily trade count','0 disables the limit'],['daily-loss-limit','Daily realized loss limit ($)','Pause entries for the session when net losses on closed trades reach this amount. Open trades stay managed. 0 disables this limit.'],
  ['max-consecutive-losses','Consecutive losses','0 disables the limit'],
  ['protection-steps']],
@@ -248,7 +255,7 @@ function build(side,source){
   }
   const row=document.createElement('label');row.className='setting-field';
   row.append(el('span',label));row.firstChild.className='field-caption';
-  const value=initial,flag=['stock-ema','stock-break','stock-trend','stock-st-direction','volume-filter','stock-m1-crossover-confirmation','stock-m1-reversal-no-retest','orb-gate','orb-fade','continuation-stock-gate','continuation-st-slope','continuation-price-structure','option-strong-confirmation','option-flip-stop','paper-fresh-addons','reversal-reentry-after-stop','reversal-intraday-wick-pullback','st-levels','st-exits','external-closures','paper-guardrails','fresh-stock-stop','auto-distance','require-new-flip-after-loss'].includes(key);
+  const value=initial,flag=['stock-ema','stock-break','stock-trend','stock-st-direction','volume-filter','stock-m1-crossover-confirmation','stock-m1-reversal-no-retest','orb-gate','orb-fade','continuation-stock-gate','continuation-st-slope','continuation-price-structure','option-strong-confirmation','option-flip-stop','paper-fresh-addons','reversal-reentry-after-stop','reversal-intraday-wick-pullback','st-levels','st-exits','external-closures','paper-guardrails','fresh-stock-stop','auto-distance','require-new-flip-after-loss','stop-after-target','size-by-risk'].includes(key);
   const choices={mode:descriptions,'entry-price':{default:'Use startup setting',close:'Signal close',ema:'Above slow EMA'},
    'continuation-method':{opening:'Opening candle and trend','sustained-st':'Sustained Supertrend'},
    'continuation-st-anchor':{either:'M3 or M5',m3:'M3',m5:'M5',both:'M3 and M5'}}[key]??null;
@@ -270,12 +277,12 @@ function build(side,source){
   if(key==='stock-m1-swing-lookback'){field.min='5';field.max='100'}
   if(['fresh-cross-separation-minutes','reversal-cross-separation-minutes'].includes(key))field.max='60';
   if(key==='continuation-establish-minutes'){field.min='1';field.max='60'}
-  if(key==='stock-st-minutes'){field.min='1';field.max='60'}
+  if(key==='stock-st-minutes'||key==='orb-st-minutes'||key==='orb-fade-st-minutes'){field.min='1';field.max='60'}
   field.required=key!=='next-day-eligible';field.value=flag?value.toLowerCase():value;
   row.append(field);if(hint){const note=el('span',hint);note.className='field-hint';row.append(note)}
   box.append(row);
  }
- if(title==='Stock plays · Eastern'&&side==='put'){
+ if(title==='Fade inside the range'&&side==='put'){
   const wick=el('fieldset');wick.className='setup-list';
   wick.append(el('legend','Stock-triggered PUT setup'));
   const label=el('label'),check=el('input');
@@ -288,7 +295,7 @@ function build(side,source){
 }
 function read(side){return Object.fromEntries(Object.entries(controls[side]).map(([k,c])=>[k,c.value()]))}
 const legacyStockKeys=['stock-ema','stock-break','stock-trend'];
-const stockKeys=[...legacyStockKeys,'stock-st-direction','stock-st-minutes','stock-m1-crossover-confirmation','stock-m1-reversal-no-retest','stock-m1-swing-width','stock-m1-swing-lookback','min-stock-adx','fresh-stock-stop','orb-gate','orb-fade','range-minutes','confirmation-minutes','st-levels','st-frames','min-reward-risk','st-exits','continuation-stock-gate','continuation-method','continuation-st-anchor','continuation-establish-minutes','continuation-frames','continuation-min-agree','continuation-price-structure','continuation-swing-width','continuation-swing-lookback','continuation-st-period','continuation-st-factor','continuation-st-slope','continuation-max-pullback-pct','continuation-min-stock-adx'];
+const stockKeys=[...legacyStockKeys,'stock-st-direction','stock-st-minutes','stock-m1-crossover-confirmation','stock-m1-reversal-no-retest','stock-m1-swing-width','stock-m1-swing-lookback','min-stock-adx','fresh-stock-stop','orb-gate','orb-st-minutes','orb-fade','orb-fade-st-minutes','orb-fade-range-minutes','range-minutes','confirmation-minutes','st-levels','st-frames','min-reward-risk','st-exits','continuation-stock-gate','continuation-method','continuation-st-anchor','continuation-establish-minutes','continuation-frames','continuation-min-agree','continuation-price-structure','continuation-swing-width','continuation-swing-lookback','continuation-st-period','continuation-st-factor','continuation-st-slope','continuation-max-pullback-pct','continuation-min-stock-adx'];
 function sync(side){
  const c=controls[side],v=read(side),m=v.mode,noStock=['plain','option'].includes(m);
  const block=c.setups.node;
@@ -318,7 +325,7 @@ function sync(side){
   const inactiveMethodField=(['continuation-st-anchor','continuation-establish-minutes'].includes(key)&&!sustained)||(key==='continuation-max-pullback-pct'&&sustained);
   const inactiveSwing=['continuation-swing-width','continuation-swing-lookback'].includes(key)&&v['continuation-price-structure']!=='true';
   const inactiveM1=key.startsWith('stock-m1-')&&key!=='stock-m1-crossover-confirmation'&&v['stock-m1-crossover-confirmation']!=='true';
-  field.disabled=noStock||m==='off'||(trendParameter&&v['continuation-stock-gate']!=='true')||inactiveMethodField||inactiveSwing||inactiveM1||(key==='stock-st-minutes'&&v['stock-st-direction']!=='true')||(['range-minutes','confirmation-minutes'].includes(key)&&v['orb-gate']!=='true'&&v['orb-fade']!=='true')||legacyStockKeys.includes(key)&&(m!=='custom'||key==='stock-break'&&v['stock-ema']==='false');
+  field.disabled=noStock||m==='off'||(trendParameter&&v['continuation-stock-gate']!=='true')||inactiveMethodField||inactiveSwing||inactiveM1||(key==='stock-st-minutes'&&v['stock-st-direction']!=='true')||(key==='orb-st-minutes'&&(v['orb-gate']!=='true'||v['stock-st-direction']!=='true'))||(key==='orb-fade-st-minutes'&&(v['orb-fade']!=='true'||v['stock-st-direction']!=='true'))||(key==='range-minutes'&&v['orb-gate']!=='true')||(key==='orb-fade-range-minutes'&&v['orb-fade']!=='true')||(key==='confirmation-minutes'&&v['orb-gate']!=='true'&&v['orb-fade']!=='true')||legacyStockKeys.includes(key)&&(m!=='custom'||key==='stock-break'&&v['stock-ema']==='false');
 
  }
  for(const key of ['min-active-bars','min-volume-15m','min-volume-1m','min-relative-volume'])c[key].field.disabled=m==='off'||v['volume-filter']!=='true';
@@ -358,7 +365,7 @@ function compare(){
   if(!applicable.length)continue;
   row(title,'CALL','PUT',true);
   for(const [key] of applicable)row(names[key],effective('call',key),effective('put',key));
-  if(title==='Stock plays · Eastern')row('Whack-a-Mole',effective('call','wick'),effective('put','wick'));
+  if(title==='Fade inside the range')row('Whack-a-Mole',effective('call','wick'),effective('put','wick'));
  }
  if(state.scan?.bar){
   row('Last scan · '+state.scan.bar.replace('T',' ')+' ET','CALL','PUT',true);
@@ -370,6 +377,7 @@ build('global',state.values);
 for(const side of sides){
  const source={...defaults};
  for(const k of [...fieldsByKey.keys(),'range-gate'])if(directional(k)&&state.values[side+'-'+k]!=='inherit')source[k]=state.values[side+'-'+k];
+ if(state.values[side+'-orb-fade-range-minutes']==='inherit'||state.values[side+'-orb-fade-range-minutes']==null)source['orb-fade-range-minutes']=source['range-minutes'];
  source['orb-gate']=orbValue(source);
  build(side,source);
 }
@@ -381,13 +389,13 @@ async function save(reset){
  const changes={},diff=[];
  for(const side in controls){
   const v=read(side);
-  if(!reset&&side!=='global'&&(+v['ema-fast']>=+v['ema-slow']||+v['min-premium']>+v['max-premium']||+v['range-minutes']%+v['confirmation-minutes']!==0)){
+  if(!reset&&side!=='global'&&(+v['ema-fast']>=+v['ema-slow']||+v['min-premium']>+v['max-premium']||+v['range-minutes']%+v['confirmation-minutes']!==0||+v['orb-fade-range-minutes']%+v['confirmation-minutes']!==0)){
    show(side);statusLine.textContent='Check EMA order, premium bounds and opening range intervals.';return;
   }
   for(const [key,value] of Object.entries(v)){
    if(original[side][key]===value)continue;
    const full=side==='global'?key:side+'-'+key;
-   changes[full]=side!=='global'&&key!=='orb-gate'&&value===defaults[key]?'inherit':value;
+   changes[full]=side!=='global'&&key!=='orb-gate'&&key!=='orb-fade-range-minutes'&&value===defaults[key]?'inherit':value;
    // Removing the legacy ORB setup token must preserve the selected stock gate.
    if(side!=='global'&&key==='setups')changes[side+'-orb-gate']=v['orb-gate'];
    diff.push(side.toUpperCase()+' · '+(key==='setups'?'Enabled trade setups':names[key])+'  '+original[side][key]+' → '+(value||'none'));

@@ -6,7 +6,7 @@ Use this guide to explain automatic long CALL and PUT decisions in the shared op
 
 ## Current journal and available plays
 
-The checked policy uses **Fresh, Reversal, Continuation and Wick**. Automatic stop-distance limits, the stock ORB gate and underlying Supertrend entry and exit checks are off. Saved journal overrides can change these values. Check **Play symbols & guardrails** and the active mode before interpreting any run.
+The checked policy uses **Fresh, Reversal, Continuation and Wick**. Automatic stop-distance limits, the stock ORB gate, the opening-range fade play and underlying Supertrend entry and exit checks are off. Saved journal overrides can change these values. Check **Play symbols & guardrails** and the active mode before interpreting any run.
 
 | Play | Setup key | Trigger | Direction | Stock M5 ADX |
 |---|---|---|---|---|
@@ -22,7 +22,7 @@ The ADX threshold defaults to 20. Setting it to zero disables the filter. ORB al
 ## How to trace a missed entry
 
 1. Check session eligibility, available history and the selected expiry. The engine evaluates completed bars once per minute. A missing latest bar can rule out a symbol before its strategy is evaluated. If the stock or a strike has not yet published the just-closed minute, the engine rescans the same bar up to `late-bar-retries` times (default 3, until 45 seconds into the minute) and acts only on signals the earlier pass did not see. A scan missed entirely, such as a sleeping Mac, is not back-filled.
-2. Check the stock side and, if enabled, the opening range. A stock rejection here can prevent the scanner from requesting option bars.
+2. Check the stock side and, if enabled, the opening range. Fade applies only while the stock close is inside the range. Breakout ORB applies only after a close outside the range. A stock rejection here can prevent the scanner from requesting option bars.
 3. Check the exact contract, recent volume, option ST and EMA rules. For both directions the purchased **option premium** must show bullish momentum.
 4. Check the setup classification, enabled plays, ADX and re-entry rules. A label alone does not guarantee an executable plan.
 5. Check the stop, optional stock levels, price, affordability, exposure, slot availability and session halts. The engine can report a signal before the final order checks. A submitted limit can also expire unfilled.
@@ -38,7 +38,7 @@ The ADX threshold defaults to 20. Setting it to zero disables the filter. ORB al
 
 ### Contract and shared option gates
 
-The current roots are SPY, QQQ, IWM, SPCX, TSLA and NVDA. Each position is a long ticket whose contract quantity comes from the account-level journal `contracts` setting (default 1). The engine selects the nearest listed strike on the requested side, choosing the higher strike on a tie. From ATM it walks higher strikes for CALLs and lower strikes for PUTs.
+The current roots are SPY, QQQ, IWM, SPCX, TSLA and NVDA. Each position is a long ticket whose contract quantity comes from the account-level journal `contracts` setting (default 1). When `size-by-risk` is on, `contracts` is the maximum and the ticket uses 1 or that maximum according to stop-loss dollars, strategy cash and buying power. The engine selects the nearest listed strike on the requested side, choosing the higher strike on a tie. From ATM it walks higher strikes for CALLs and lower strikes for PUTs.
 
 | Check | Guarded journal rule |
 |---|---|
@@ -57,7 +57,7 @@ The flip search can reach pre-market history. There is no unconditional reset of
 
 Age is elapsed time from the option ST flip to the signal bar. Separation is the absolute time between the flip and the latest upward option EMA9/20 crossover. The crossover may precede or follow the flip.
 
-The ordinary classifier checks **Wick → Reversal → Fresh → Continuation**. An enabled stock ORB gate requires confirmation before option classification. An enabled stock ST rejection can assign Reversal. The engine checks the resulting label against enabled setups. Disabling a higher-priority label does not automatically select the next ordinary label.
+The ordinary classifier checks **Wick → Reversal → Fresh → Continuation**. An enabled stock ORB gate or fade play requires the matching stock confirmation before option classification: fade while the close is inside the range, breakout ORB after a close outside it. An enabled stock ST rejection can assign Reversal. The engine checks the resulting label against enabled setups. Disabling a higher-priority label does not automatically select the next ordinary label.
 
 ### 1. Fresh Breakout
 
@@ -98,25 +98,27 @@ Within the next three M1 bars a close must break below the M5 low. No intervenin
 
 ### Stock play · Opening range breakout (optional)
 
-Select **Require confirmed stock ORB** separately for CALL and PUT under Stock plays in the journal. Each enabled entry setup must also pass this stock gate. With ORB off, enabled option setups can qualify independently of the opening range. Option Only and Plain Option bypass stock gates.
+Select **Allow breakout trades outside the range?** separately for CALL and PUT under Breakout outside the range in the journal. Each enabled entry setup must also pass this stock gate. With ORB off, enabled option setups can qualify independently of the opening range. Option Only and Plain Option bypass stock gates.
 
-1. Build ORH and ORL from the underlying's 09:30–09:34 M1 candles by default. Missing or zero-volume session minutes invalidate the range check. Require a strict close above ORH for CALLs or below ORL for PUTs.
-2. Confirmation defaults to M1. The range is configurable from 1–60 minutes and confirmation from 1–30 minutes. Confirmation must divide the range. Option checks remain M1.
+1. Build ORH and ORL from the breakout opening range, 09:30–09:34 M1 candles by default. Missing or zero-volume session minutes invalidate the range check. Require a strict close above ORH for CALLs or below ORL for PUTs.
+2. Confirmation defaults to M1. The breakout range is configurable from 1–60 minutes and confirmation from 1–30 minutes. Confirmation must divide the breakout range. Option checks remain M1.
 3. The first outside close establishes a leg. A later directional candle may retest the boundary and close back outside. Alternatively, the very next directional candle can close beyond the first breakout candle's high or low. With 5/1 settings the earliest outside close is 09:36 and earliest ORB confirmation is 09:37.
 4. The confirmed stock leg can support any later qualifying enabled option setup while the stock remains outside. Returning to the range resets the gate. The option setup's existing flip, entry and risk checks still apply. An ORB confirmation alone cannot produce a trade.
+5. When the stock Supertrend side gate is on, a confirmed breakout uses **Breakout Supertrend candle** (`call-orb-st-minutes` / `put-orb-st-minutes`). Default 5. Choose 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, or 60. This is separate from the regular stock Supertrend candle.
 
 Legacy Play 5 selections and the previous opening range restriction inherit the new ORB gate. Saving an explicit directional gate value takes precedence.
 
 ### Stock play · Opening range fade (optional)
 
-Select **Play opening-range fade** separately for CALL and PUT under Stock plays. It uses the same opening-range and confirmation minutes as the breakout gate. Default is off. Set the range to 15 minutes to use the 15-minute ORB. Option Only and Plain Option bypass stock gates. Fade alone cannot produce a trade.
+Select **Allow fade trades inside the range?** separately for CALL and PUT under Fade inside the range. Fade uses **How long is the fade opening range?** (`call-orb-fade-range-minutes` / `put-orb-fade-range-minutes`). Breakout uses **How long is the breakout opening range?** (`call-range-minutes` / `put-range-minutes`). Both ranges are 1–60 minutes from 09:30 and can differ, for example breakout 15 and fade 5. Until a fade range is saved, it keeps the current breakout range. Both plays share the confirmation candle. Confirmation must divide each range. Default fade is off. Option Only and Plain Option bypass stock gates. Fade alone cannot produce a trade.
 
-1. Build ORH and ORL from the same 09:30 range. Missing or zero-volume session minutes invalidate the check.
-2. This play works only while the completed stock close is still inside the range, from ORL through ORH inclusive. A close above ORH for a CALL, or below ORL for a PUT, ends the fade. The breakout ORB play then applies if that gate is on.
+1. Build fade ORH and ORL from the fade opening range. Missing or zero-volume session minutes invalidate the check.
+2. This play works only while the completed stock close is still inside the fade range, from fade ORL through fade ORH inclusive. A close outside the fade range ends the fade. The breakout play uses its own range, so a close can sit outside the fade range and still inside the breakout range. In that gap neither play applies.
 3. CALL confirmation: a completed confirmation bar tests ORL, closes back above ORL, stays inside the range, and is green. PUT confirmation: a completed confirmation bar tests ORH, closes back below ORH, stays inside the range, and is red.
 4. The confirmed fade can support any later qualifying enabled option setup while the stock remains inside the range. Leaving the range resets the fade. Existing option, ST and ADX checks still apply.
+5. When the stock Supertrend side gate is on, a confirmed fade uses **Fade Supertrend candle** (`call-orb-fade-st-minutes` / `put-orb-fade-st-minutes`). A confirmed breakout uses **Breakout Supertrend candle** (`call-orb-st-minutes` / `put-orb-st-minutes`). Other plays keep **Regular stock Supertrend candle**. Each of these defaults to 5. Choose 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, or 60. CALL and PUT are set separately.
 
-When both the breakout gate and the fade play are on, the stock must satisfy the play that matches location: fade inside the range, breakout ORB outside the range.
+When both the breakout gate and the fade play are on, fade applies only inside the fade range, and breakout ORB applies only outside the breakout range.
 
 ## Optional stock Supertrend controls
 
@@ -132,7 +134,7 @@ Stock ST(7,3) uses completed source candles. Default frames are M1, M5, M15, M30
 | Control | Current guarded behavior |
 |---|---|
 | Entry window | 09:30 start, 14:30 expiry roll, 15:45 entry cutoff, 15:50 liquidation. Roll, cutoff and liquidation move earlier on shortened sessions. |
-| Portfolio | Up to 3 simultaneous positions, including pending orders. One unresolved ticket per underlying. Each new ticket uses the account-level `contracts` quantity (default 1). Candidates rank by recent aggregate option volume, then symbol. Check strategy cash and broker buying power before broker entry. |
+| Portfolio | Up to 3 simultaneous positions, including pending orders. One unresolved ticket per underlying. Each new ticket uses the account-level `contracts` quantity (default 1). With `size-by-risk` on, that quantity is the maximum: take 2 only when the premium fits buying power and strategy cash and the stop-loss dollars fit the remaining daily drawdown; otherwise take 1, or skip if 1 does not fit. Candidates rank by recent aggregate option volume, then symbol. Check strategy cash and broker buying power before broker entry. |
 | Pending order | Entry timeout defaults to 60 seconds. A cancellation request is supervised until the outcome is known. |
 | Initial stop | Option ST(7,2) × 0.95, rounded down to cents. The default buffer is 5%. |
 | Target | Entry limit × 1.50, rounded up to cents. |
@@ -140,6 +142,7 @@ Stock ST(7,3) uses completed source candles. Default frames are M1, M5, M15, M30
 | Trailing protection (default) | Raise the stop when the buffered ST line or progressive lock is tighter. At +20%, +30% and +40% premium gains the default locks are entry, +10% and +20% respectively. Never lower the stop. |
 | Maximum hold | `max-hold-minutes` defaults to 30. The guarded lifecycle counts from submission, including time awaiting a fill. |
 | Daily profit | $250 realized gross profit halts new entries and requests pending-entry cancellation. Filled positions retain normal management. |
+| Stop after target | Account-level `stop-after-target` defaults off. When on, the first closed trade that exits at its profit target halts new entries for the session. Open positions stay managed. Turning the switch off restores trading after a target exit. |
 | Daily drawdown | A $100 decline from peak sampled strategy equity, including unrealized P&L, latches the session halt. With liquidation enabled, cancel pending entries and supervise exits for all tracked positions. Realized loss can exceed the trigger. |
 | Additional limits | Daily trade count, realized loss and consecutive-loss limits default to 0, which disables those additional halts. |
 

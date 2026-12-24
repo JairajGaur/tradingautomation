@@ -87,6 +87,58 @@ class OptionLimitsTest {
         assertTrue(s.positions.isEmpty());
     }
 
+    @Test void stopAfterTargetHaltsEntriesOnlyWhenTheSwitchIsOn() throws Exception {
+        var off=new OptionLedger.State();
+        off.mode="LIVE";
+        off.configure(rules(Map.of("symbols","AMD")),CLOSE);
+        var first=OptionBroker.Ticket.newTicket(new OptionPlan(AMD,ONE,ONE,ONE));
+        off.reserve(first,"first",1);
+        off.positions.get("AMD").fill=ONE;
+        off.finish(off.positions.get("AMD"),new BigDecimal("2.00"),2,"target");
+        assertFalse(off.entriesHalted());
+        assertFalse(off.targetHalt);
+
+        var on=new OptionLedger.State();
+        on.mode="LIVE";
+        on.configure(rules(Map.of("symbols","AMD","stop-after-target","true")),CLOSE);
+        var ticket=OptionBroker.Ticket.newTicket(new OptionPlan(AMD,ONE,ONE,ONE));
+        on.reserve(ticket,"target",1);
+        on.positions.get("AMD").fill=ONE;
+        on.finish(on.positions.get("AMD"),new BigDecimal("2.00"),2,"target");
+        assertTrue(on.targetHalt);
+        assertTrue(on.entriesHalted());
+        assertThrows(IllegalStateException.class,()->on.reserve(
+                OptionBroker.Ticket.newTicket(new OptionPlan(AMD,ONE,ONE,ONE)),"later",3));
+
+        var stopped=new OptionLedger.State();
+        stopped.mode="LIVE";
+        stopped.configure(rules(Map.of("symbols","AMD","stop-after-target","true")),CLOSE);
+        stopped.reserve(OptionBroker.Ticket.newTicket(new OptionPlan(AMD,ONE,ONE,ONE)),"stop",1);
+        stopped.positions.get("AMD").fill=ONE;
+        stopped.finish(stopped.positions.get("AMD"),new BigDecimal("0.80"),2,"stop");
+        assertFalse(stopped.entriesHalted());
+
+        on.configure(rules(Map.of("symbols","AMD","stop-after-target","false")),CLOSE);
+        assertFalse(on.targetHalt);
+        assertFalse(on.entriesHalted());
+    }
+
+    @Test void sizeByRiskChoosesOneOrTwoFromStopAndBuyingPower() {
+        var s=new OptionLedger.State();
+        s.mode="LIVE";
+        s.initial=new BigDecimal("1000");
+        s.configure(rules(Map.of("symbols","AMD","contracts","2","size-by-risk","true","daily-max-drawdown","150")),CLOSE);
+        var tight=new OptionPlan(AMD,new BigDecimal("1.57"),new BigDecimal("3.14"),new BigDecimal("1.42"));
+        assertEquals(2,s.entryContracts(tight,new BigDecimal("377.80")));
+        assertEquals(1,s.entryContracts(tight,new BigDecimal("200")));
+        assertEquals(0,s.entryContracts(tight,new BigDecimal("100")));
+        var wide=new OptionPlan(AMD,new BigDecimal("1.57"),new BigDecimal("3.14"),new BigDecimal("0.70"));
+        assertEquals(1,s.entryContracts(wide,new BigDecimal("377.80")));
+        s.configure(rules(Map.of("symbols","AMD","contracts","2","size-by-risk","false","daily-max-drawdown","150")),CLOSE);
+        assertEquals(2,s.entryContracts(tight,new BigDecimal("200")));
+        assertFalse(rules(Map.of()).limits().sizeByRisk);
+    }
+
     @Test void onlyPaperCanRunWithoutGuardrails() {
         for(String mode:List.of("PAPER","SANDBOX","LIVE")) for(boolean guarded:List.of(true,false)) {
             var s=new OptionLedger.State();

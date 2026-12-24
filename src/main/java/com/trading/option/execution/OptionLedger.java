@@ -107,7 +107,7 @@ final class OptionLedger implements AutoCloseable {
             if(entriesPaused || positions.values().stream().anyMatch(p->p.review)) return true;
             if(limits().paused()) return true;
             if(research) return false;
-            if(drawdownHalt || goalReached() || entryLimitHalt) return true;
+            if(drawdownHalt || goalReached() || targetReached() || entryLimitHalt) return true;
             int streak=0;
             for(int i=trades.size()-1;i>=0 && trades.get(i).pnl().signum()<0;i--) streak++;
             var cfg=limits();
@@ -125,13 +125,14 @@ final class OptionLedger implements AutoCloseable {
         OptionLimits limits() { return rules.limits(); }
         private transient OptionEngine.Rules rules=OptionEngine.Rules.DEFAULT;
         private transient java.time.LocalTime close=java.time.LocalTime.of(16,0);
-        public boolean profitHalt,entryLimitHalt;
+        public boolean profitHalt,targetHalt,entryLimitHalt;
         void configure(OptionEngine.Rules policy,java.time.LocalTime sessionClose) {
             rules=policy;
             if(limits().paperGuardrails) research=false;
             close=sessionClose;
             checkDrawdown();
             goalReached();
+            targetReached();
         }
         boolean goalReached() {
             if(!research && !profitHalt && realized().compareTo(rules.goal())>=0) {
@@ -139,6 +140,18 @@ final class OptionLedger implements AutoCloseable {
                 messages.add(mode+" daily profit goal reached at $"+realized()+". Entries halted for the session.");
             }
             return profitHalt;
+        }
+        boolean targetReached() {
+            // Off restores the prior session behavior even after a target exit.
+            if(research || !limits().stopAfterTarget) {
+                targetHalt=false;
+                return false;
+            }
+            if(!targetHalt && trades.stream().anyMatch(t->"target".equals(t.reason()))) {
+                targetHalt=true;
+                messages.add(mode+" profit target reached. Entries halted for the session.");
+            }
+            return targetHalt;
         }
         boolean cancelPending(LocalDate expiry,java.time.Instant now) {
             if(entriesPaused || limits().paused() || positions.values().stream().anyMatch(p->p.review)) return true;
@@ -155,14 +168,38 @@ final class OptionLedger implements AutoCloseable {
                     || (limits().dailyTrades>0 && trades.size()+positions.size()>=limits().dailyTrades));
         }
 
-        boolean affordable(OptionPlan plan) {
-            if(research) return true;
+        BigDecimal cash() {
             var cash=initial.add(realized());
             for (var p:positions.values()) {
                 var cost=p.fill==null?p.active.plan().limit():p.fill;
                 cash=cash.subtract(notional(cost,p.active.contracts()));
             }
-            return notional(plan.limit(),limits().contracts).compareTo(cash)<=0;
+            return cash;
+        }
+        boolean affordable(OptionPlan plan) { return affordable(plan,limits().contracts); }
+        boolean affordable(OptionPlan plan,int contracts) {
+            if(research) return true;
+            return notional(plan.limit(),contracts).compareTo(cash())<=0;
+        }
+        /** Largest new-ticket quantity that fits funds and remaining drawdown. 0 means skip. */
+        int entryContracts(OptionPlan plan,BigDecimal buyingPower) {
+            int max=Math.max(limits().contracts,1);
+            if(research || !limits().sizeByRisk) return max;
+            var funds=cash();
+            if(buyingPower!=null) funds=funds.min(buyingPower);
+            var room=rules.maxDrawdown().subtract(drawdown);
+            var risk=plan.limit().subtract(plan.stop());
+            for(int n=max;n>=1;n--) {
+                if(notional(plan.limit(),n).compareTo(funds)>0) continue;
+                if(risk.signum()<=0 || notional(risk,n).compareTo(room)>0) continue;
+                return n;
+            }
+            return 0;
+        }
+        boolean fitsEntry(Ticket ticket,BigDecimal buyingPower) {
+            if(!affordable(ticket.plan(),ticket.contracts())) return false;
+            if(research || !limits().sizeByRisk) return ticket.contracts()==limits().contracts;
+            return ticket.contracts()==entryContracts(ticket.plan(),buyingPower) && ticket.contracts()>=1;
         }
 
         boolean rootOccupied(String etf) {
@@ -234,9 +271,15 @@ final class OptionLedger implements AutoCloseable {
             String etf=root(ticket);
             boolean addon=rootOccupied(etf);
             if(addon && !canAdd(ticket.plan().symbol(),key)) throw new FileAlreadyExistsException("Unresolved option order for "+etf);
-            if(full() || !limits().contract(ticket.plan().symbol()).enabled() || !limits().symbols.contains(etf) || !affordable(ticket.plan())
+            if(full() || !limits().contract(ticket.plan().symbol()).enabled() || !limits().symbols.contains(etf) || !affordable(ticket.plan(),ticket.contracts())
                     || trades.stream().anyMatch(t->key.equals(t.signal())) || positions.values().stream().anyMatch(t->key.equals(t.signal)))
                 throw new IllegalStateException("Session risk or repeat signal");
+            if(!research && limits().sizeByRisk) {
+                var risk=ticket.plan().limit().subtract(ticket.plan().stop());
+                if(ticket.contracts()<1 || ticket.contracts()>limits().contracts || risk.signum()<=0
+                        || notional(risk,ticket.contracts()).compareTo(rules.maxDrawdown().subtract(drawdown))>0)
+                    throw new IllegalStateException("Session risk or repeat signal");
+            }
             Position p=new Position();
             p.active=ticket;
             p.stop=ticket.plan().stop();

@@ -103,6 +103,21 @@ class StockContextTest {
         range.add(bar(16,99,99,97,97));
         assertNull(StockContext.fade(range,fifteen,-1).keyFor(-1));
     }
+    @Test void fadeAndBreakoutUseSeparateOpeningRanges() {
+        var cfg=new OptionLimits(Map.of("range-minutes","15","orb-fade-range-minutes","5","confirmation-minutes","1")::get);
+        assertEquals(15,cfg.call.rangeMinutes);
+        assertEquals(5,cfg.call.orbFadeRangeMinutes);
+        var bars=new ArrayList<Candle>();
+        for(int i=0;i<5;i++) bars.add(bar(i,100,101,99,100));
+        bars.add(bar(5,99,101,98,101));
+        assertEquals("reversal",StockContext.fade(bars,cfg,1).pattern());
+        assertEquals(0,StockContext.opening(bars,cfg).side());
+        var same=new OptionLimits(Map.of("range-minutes","15","confirmation-minutes","1")::get);
+        assertEquals(15,same.call.orbFadeRangeMinutes);
+        assertNull(StockContext.fade(bars,same,1).keyFor(1));
+        assertThrows(IllegalArgumentException.class,()->new OptionLimits(Map.of(
+                "range-minutes","15","orb-fade-range-minutes","7","confirmation-minutes","5")::get));
+    }
     @Test void stockPlayBlockAcceptsBreakoutOrFadeIndependently() {
         var fadeOnly=new OptionLimits(Map.of("call-orb-gate","false","put-orb-gate","false",
                 "call-orb-fade","true","put-orb-fade","true")::get);

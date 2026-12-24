@@ -27,7 +27,7 @@ class PaperMain extends OptionEngine {
         require(regular(clock.instant()) && (!entry || window() && !stopped()));
     }
     @Override boolean paperUniverse() { return true; }
-    @Override void authorize(OptionPlan plan) { /* Measure signals independently of simulated buying power. */ }
+    @Override void authorize(OptionPlan plan,int contracts) { /* Measure signals independently of simulated buying power. */ }
     @Override LocalTime closeTime() { return exchangeClose(LocalDate.now(clock)); }
     static Path pauseFile(Path directory) { return directory.resolve("PAPER_ENTRIES_PAUSED"); }
 

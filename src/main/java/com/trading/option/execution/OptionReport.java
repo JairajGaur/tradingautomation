@@ -116,7 +116,7 @@ final class OptionReport {
         long wins=s.trades.stream().filter(t->t.pnl().signum()>0).count();
         out.append(escape(String.valueOf(s.mode))).append("</small><h1>").append(escape(s.date))
             .append("</h1>Opening balance ").append(dollars(s.initial)).append(" &nbsp; · &nbsp; Open positions ")
-            .append(s.positions.size()).append(s.drawdownHalt?" &nbsp; · &nbsp; Daily drawdown halt":"").append(s.profitHalt?" &nbsp; · &nbsp; Profit halt reached":"")
+            .append(s.positions.size()).append(s.drawdownHalt?" &nbsp; · &nbsp; Daily drawdown halt":"").append(s.profitHalt?" &nbsp; · &nbsp; Profit halt reached":"").append(s.targetHalt?" &nbsp; · &nbsp; Target halt reached":"")
             .append("</header><section class='report-metrics'><article>Gross P&amp;L<b class='").append(s.realized().signum()<0?"loss":"gain")
             .append("'>").append(dollars(s.realized())).append("</b></article><article>Realized balance<b>")
             .append(dollars(s.initial.add(s.realized()))).append("</b></article><article>Closed trades<b>").append(count)

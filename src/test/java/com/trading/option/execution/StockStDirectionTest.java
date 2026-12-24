@@ -50,4 +50,32 @@ class StockStDirectionTest {
         assertFalse(option.call.stockStDirection);
         assertThrows(IllegalArgumentException.class,()->new OptionLimits(Map.of("stock-st-minutes","7")::get));
     }
+
+    @Test void orbPlaysUseIndependentStockStMinutes() {
+        var inherited=new OptionLimits(Map.of("call-stock-st-minutes","1","put-stock-st-minutes","3")::get);
+        assertEquals(5,inherited.call.orbStMinutes);
+        assertEquals(5,inherited.call.orbFadeStMinutes);
+        assertEquals(5,inherited.put.orbStMinutes);
+        assertEquals(5,inherited.put.orbFadeStMinutes);
+        var configured=new OptionLimits(Map.ofEntries(
+                Map.entry("call-stock-st-direction","true"),Map.entry("put-stock-st-direction","true"),
+                Map.entry("call-stock-st-minutes","1"),Map.entry("put-stock-st-minutes","3"),
+                Map.entry("call-orb-gate","true"),Map.entry("put-orb-gate","true"),
+                Map.entry("call-orb-fade","true"),Map.entry("put-orb-fade","true"),
+                Map.entry("call-orb-st-minutes","15"),Map.entry("put-orb-st-minutes","30"),
+                Map.entry("call-orb-fade-st-minutes","5"),Map.entry("put-orb-fade-st-minutes","15"))::get);
+        assertEquals(1,configured.call.stockStMinutes);
+        assertEquals(15,configured.call.orbStMinutes);
+        assertEquals(5,configured.call.orbFadeStMinutes);
+        assertEquals(3,configured.put.stockStMinutes);
+        assertEquals(30,configured.put.orbStMinutes);
+        assertEquals(15,configured.put.orbFadeStMinutes);
+        var fade=new StockContext.Opening(1,java.math.BigDecimal.valueOf(99),"SPY-fade-1","reversal");
+        var breakout=new StockContext.Opening(1,java.math.BigDecimal.valueOf(101),"SPY-1","retest");
+        assertEquals(5,OptionEngine.stockStMinutesFor(configured.call,1,StockContext.INSIDE,fade));
+        assertEquals(15,OptionEngine.stockStMinutesFor(configured.call,1,breakout,StockContext.INSIDE));
+        assertEquals(1,OptionEngine.stockStMinutesFor(configured.call,1,StockContext.INSIDE,StockContext.INSIDE));
+        assertThrows(IllegalArgumentException.class,()->new OptionLimits(Map.of("orb-st-minutes","7")::get));
+        assertThrows(IllegalArgumentException.class,()->new OptionLimits(Map.of("orb-fade-st-minutes","7")::get));
+    }
 }

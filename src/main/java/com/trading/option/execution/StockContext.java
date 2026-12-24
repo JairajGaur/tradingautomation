@@ -109,7 +109,7 @@ final class StockContext {
         var day=last.timestamp().atZone(ET).toLocalDate();
         var start=day.atTime(9,30).atZone(ET).toInstant();
         var session=bars.stream().filter(c->!c.timestamp().isBefore(start)).toList();
-        int range=cfg.rangeMinutes, step=cfg.confirmationMinutes;
+        int range=cfg.orbFadeRangeMinutes, step=cfg.confirmationMinutes;
         if(session.size()<=range) return INSIDE;
         for(int i=0;i<session.size();i++)
             if(!session.get(i).timestamp().equals(start.plusSeconds(60L*i)) || session.get(i).volume()<=0) return INSIDE;

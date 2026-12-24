@@ -170,6 +170,42 @@ class OptionJournalTest {
         assertFalse(JournalSettings.KEYS.contains("call-contracts"));
         assertFalse(JournalSettings.KEYS.contains("put-contracts"));
         assertTrue(DirectionRules.GLOBAL.contains("contracts"));
+        assertTrue(editor.contains("['stop-after-target'"));
+        assertTrue(JournalSettings.KEYS.contains("stop-after-target"));
+        assertFalse(JournalSettings.KEYS.contains("call-stop-after-target"));
+        assertFalse(JournalSettings.KEYS.contains("put-stop-after-target"));
+        assertTrue(DirectionRules.GLOBAL.contains("stop-after-target"));
+        assertTrue(editor.contains("['size-by-risk'"));
+        assertTrue(JournalSettings.KEYS.contains("size-by-risk"));
+        assertFalse(JournalSettings.KEYS.contains("call-size-by-risk"));
+        assertFalse(JournalSettings.KEYS.contains("put-size-by-risk"));
+        assertTrue(DirectionRules.GLOBAL.contains("size-by-risk"));
+    }
+
+    @Test void sizeByRiskIsAccountWideAndDefaultsOff() throws Exception {
+        var store=new JournalSettings(env,folder,engine,policy);
+        assertFalse(engine.rules.limits().sizeByRisk);
+        store.save(new JournalSettings.Update(store.view().revision(),Map.of("size-by-risk","true"),false));
+        var loaded=new JournalSettings(env,folder,engine,policy);
+        assertTrue(engine.rules.limits().sizeByRisk);
+        assertEquals("true",loaded.view().values().get("size-by-risk"));
+        assertThrows(ResponseStatusException.class,()->loaded.save(new JournalSettings.Update(
+                loaded.view().revision(),Map.of("call-size-by-risk","true"),false)));
+        assertThrows(ResponseStatusException.class,()->loaded.save(new JournalSettings.Update(
+                loaded.view().revision(),Map.of("size-by-risk","yes"),false)));
+    }
+
+    @Test void stopAfterTargetIsAccountWideAndDefaultsOff() throws Exception {
+        var store=new JournalSettings(env,folder,engine,policy);
+        assertFalse(engine.rules.limits().stopAfterTarget);
+        store.save(new JournalSettings.Update(store.view().revision(),Map.of("stop-after-target","true"),false));
+        var loaded=new JournalSettings(env,folder,engine,policy);
+        assertTrue(engine.rules.limits().stopAfterTarget);
+        assertEquals("true",loaded.view().values().get("stop-after-target"));
+        assertThrows(ResponseStatusException.class,()->loaded.save(new JournalSettings.Update(
+                loaded.view().revision(),Map.of("call-stop-after-target","true"),false)));
+        assertThrows(ResponseStatusException.class,()->loaded.save(new JournalSettings.Update(
+                loaded.view().revision(),Map.of("stop-after-target","yes"),false)));
     }
 
     @Test void contractsAreAccountWideForNewTickets() throws Exception {
@@ -328,6 +364,35 @@ class OptionJournalTest {
                 "put-orb-fade","true","call-orb-fade","false"),false));
         assertFalse(engine.rules.limits().call.orbFade);
         assertTrue(engine.rules.limits().put.orbFade);
+        loaded.save(new JournalSettings.Update(loaded.view().revision(),Map.of(
+                "call-stock-st-minutes","1","put-stock-st-minutes","3",
+                "call-orb-st-minutes","15","put-orb-st-minutes","30",
+                "call-orb-fade-st-minutes","5","put-orb-fade-st-minutes","15"),false));
+        var faded=new JournalSettings(env,folder,engine,policy);
+        assertEquals(1,engine.rules.limits().call.stockStMinutes);
+        assertEquals(3,engine.rules.limits().put.stockStMinutes);
+        assertEquals(15,engine.rules.limits().call.orbStMinutes);
+        assertEquals(30,engine.rules.limits().put.orbStMinutes);
+        assertEquals(5,engine.rules.limits().call.orbFadeStMinutes);
+        assertEquals(15,engine.rules.limits().put.orbFadeStMinutes);
+        assertEquals("15",policy.policy().get("callOrbStMinutes"));
+        assertEquals("5",policy.policy().get("callOrbFadeStMinutes"));
+        assertEquals("15",policy.policy().get("putOrbFadeStMinutes"));
+        assertThrows(ResponseStatusException.class,()->faded.save(new JournalSettings.Update(
+                faded.view().revision(),Map.of("call-orb-st-minutes","7"),false)));
+        assertThrows(ResponseStatusException.class,()->faded.save(new JournalSettings.Update(
+                faded.view().revision(),Map.of("call-orb-fade-st-minutes","7"),false)));
+        faded.save(new JournalSettings.Update(faded.view().revision(),Map.of(
+                "call-range-minutes","15","put-range-minutes","15",
+                "call-orb-fade-range-minutes","5","put-orb-fade-range-minutes","15"),false));
+        var ranged=new JournalSettings(env,folder,engine,policy);
+        assertEquals(15,engine.rules.limits().call.rangeMinutes);
+        assertEquals(5,engine.rules.limits().call.orbFadeRangeMinutes);
+        assertEquals(15,engine.rules.limits().put.orbFadeRangeMinutes);
+        assertEquals("5",policy.policy().get("callOrbFadeRangeMinutes"));
+        assertEquals("15",policy.policy().get("putRangeMinutes"));
+        assertThrows(ResponseStatusException.class,()->ranged.save(new JournalSettings.Update(
+                ranged.view().revision(),Map.of("call-confirmation-minutes","5","call-orb-fade-range-minutes","7"),false)));
     }
 
     @Test void liveSaveReloadAndRestore() throws Exception {

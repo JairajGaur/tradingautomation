@@ -87,7 +87,9 @@ abstract class OptionEngine {
         return tradingDay(z.toLocalDate()) && !z.toLocalTime().isBefore(LocalTime.of(9,30))
                 && z.toLocalTime().isBefore(exchangeClose(z.toLocalDate()));
     }
-    abstract void authorize(OptionPlan plan);
+    abstract void authorize(OptionPlan plan,int contracts);
+    /** Live buying power for ticket sizing. Paper leaves this unset and uses strategy cash. */
+    BigDecimal entryFunds() { return null; }
     abstract void arm(boolean entry);
     abstract boolean stopped();
     abstract LocalTime closeTime();
@@ -276,10 +278,18 @@ abstract class OptionEngine {
         return null;
     }
     static String stockPlayPrefix(OptionLimits limits,int direction,StockContext.Opening opening,StockContext.Opening fade) {
-        if(limits.orbFade && fade!=null && fade.keyFor(direction)!=null
-                && !(limits.rangeGate && opening!=null && opening.keyFor(direction)!=null))
+        if(fadeStockPlay(limits,direction,opening,fade))
             return "Stock ORB fade confirmed · ";
         return limits.rangeGate?"Stock ORB confirmed · ":"";
+    }
+    static boolean fadeStockPlay(OptionLimits limits,int direction,StockContext.Opening opening,StockContext.Opening fade) {
+        return limits.orbFade && fade!=null && fade.keyFor(direction)!=null
+                && !(limits.rangeGate && opening!=null && opening.keyFor(direction)!=null);
+    }
+    static int stockStMinutesFor(OptionLimits limits,int direction,StockContext.Opening opening,StockContext.Opening fade) {
+        if(fadeStockPlay(limits,direction,opening,fade)) return limits.orbFadeStMinutes;
+        if(limits.rangeGate && opening!=null && opening.keyFor(direction)!=null) return limits.orbStMinutes;
+        return limits.stockStMinutes;
     }
 
     private OptionPlan plan(String symbol, BigDecimal limit, String key, OptionLedger.State state) {
@@ -296,15 +306,15 @@ abstract class OptionEngine {
         var stock=completed(bars(c.underlying()),last,limits.stockEma?600:1);
         if(stock.get(stock.size()-1).close().signum()<=0) throw new IllegalArgumentException("Invalid spot");
         int direction=c.type()==com.trading.option.OptionContract.Type.CALL ? 1 : -1;
-        if(limits.stockStDirection) {
-            int stockSt=StockContext.stDirection(stock,limits.stockStMinutes);
-            if(stockSt==0) throw new IllegalArgumentException("Stock ST unavailable");
-            if(stockSt!=direction) throw new IllegalArgumentException("Stock ST direction");
-        }
         var opening=limits.rangeGate?StockContext.opening(stock,limits):null;
         var fade=limits.orbFade?StockContext.fade(stock,limits,direction):null;
         String stockPlay=stockPlayBlock(limits,direction,opening,fade);
         if(stockPlay!=null) throw new IllegalArgumentException(stockPlay);
+        if(limits.stockStDirection) {
+            int stockSt=StockContext.stDirection(stock,stockStMinutesFor(limits,direction,opening,fade));
+            if(stockSt==0) throw new IllegalArgumentException("Stock ST unavailable");
+            if(stockSt!=direction) throw new IllegalArgumentException("Stock ST direction");
+        }
         if(limits.continuationStockGate && key.startsWith(symbol+"-continuation-")) {
             var result=continuationCheck(stock,limits,direction);
             if(!result.accepted()) throw new IllegalArgumentException(result.reason());
@@ -356,11 +366,15 @@ abstract class OptionEngine {
         book.state.configure(rules,closeTime());
         require(!book.state.entriesHalted() && last.equals(lastBar()));
         var plan=plan(symbol,limit,signal,book.state);
-        authorize(plan);
+        var funds=entryFunds();
+        int contracts=book.state.entryContracts(plan,funds);
+        require(contracts>=1);
+        authorize(plan,contracts);
         if(!(broker.supportsIndependentAddons() && book.state.canAdd(symbol,signal)))
             broker.checkExposure(com.trading.option.OptionContract.parse(symbol));
         else broker.checkAddonExposure(com.trading.option.OptionContract.parse(symbol),book.state.openSymbols());
-        var ticket=Ticket.newTicket(plan,rules.limits().contracts);
+        var ticket=Ticket.newTicket(plan,contracts);
+        require(book.state.fitsEntry(ticket,funds));
         arm(true);
         require(last.equals(lastBar()));
         var expiry=com.trading.option.OptionContract.parse(symbol).expiry();
@@ -457,15 +471,15 @@ abstract class OptionEngine {
                     var stock=completed(bars(etf),last,limits.stockEma?600:1);
                     var spot=stock.get(stock.size()-1).close();
                     require(spot.signum()>0);
-                    if(limits.stockStDirection) {
-                        int stockSt=StockContext.stDirection(stock,limits.stockStMinutes);
-                        if(stockSt==0) {diagnostics.put(label,"Stock ST unavailable");continue;}
-                        if(stockSt!=direction) {diagnostics.put(label,"Stock ST direction");continue;}
-                    }
                     var opening=limits.rangeGate?StockContext.opening(stock,limits):null;
                     var fade=limits.orbFade?StockContext.fade(stock,limits,direction):null;
                     String stockPlay=stockPlayBlock(limits,direction,opening,fade);
                     if(stockPlay!=null) {diagnostics.put(label,stockPlay);continue;}
+                    if(limits.stockStDirection) {
+                        int stockSt=StockContext.stDirection(stock,stockStMinutesFor(limits,direction,opening,fade));
+                        if(stockSt==0) {diagnostics.put(label,"Stock ST unavailable");continue;}
+                        if(stockSt!=direction) {diagnostics.put(label,"Stock ST direction");continue;}
+                    }
                     BigDecimal stockAdx=null;
                     boolean adxChecked=false;
                     var rejection=limits.setups.contains("wick") ? OptionSignals.rejection(stock) : null;
@@ -749,6 +763,7 @@ abstract class OptionEngine {
                     rules.limits().contract(candidate.symbol()).rangeGate));
         }
         book.save();
+        var funds=s.limits().sizeByRisk?entryFunds():null;
         for(var candidate:candidates) {
             if((stale && !s.research()) || s.full()) break;
             var root=com.trading.option.OptionContract.parse(candidate.symbol()).underlying();
@@ -757,7 +772,7 @@ abstract class OptionEngine {
             OptionPlan proposed;
             try { proposed=plan(candidate.symbol(),candidate.premium(),candidate.key(),s); }
             catch(IllegalArgumentException invalid) { continue; }
-            if(!s.affordable(proposed)) continue;
+            if(s.limits().sizeByRisk ? s.entryContracts(proposed,funds)<1 : !s.affordable(proposed)) continue;
             enter(broker,book,candidate.symbol(),candidate.premium(),candidate.key(),candidate.bar());
         }
         book.save();

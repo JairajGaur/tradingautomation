@@ -87,12 +87,17 @@ final class OptionExecution extends OptionEngine {
         var close=exchangeClose(LocalDate.now(clock));
         return cfg.sessionClose().isBefore(close)?cfg.sessionClose():close;
     }
-    @Override void authorize(OptionPlan plan) {
+    @Override BigDecimal entryFunds() {
+        var balance=client.fetchBalance(account());
+        require(balance.valid() && balance.buyingPower()!=null && balance.netLiquidationValue()!=null);
+        return balance.buyingPower();
+    }
+    @Override void authorize(OptionPlan plan,int contracts) {
         var id=account();
         var balance=client.fetchBalance(id);
         require(balance.valid() && balance.buyingPower()!=null && balance.netLiquidationValue()!=null);
         risk.evaluateDrawdown(balance.netLiquidationValue());
-        require(risk.canAfford(balance.buyingPower(),100*rules.limits().contracts,plan.limit()));
+        require(risk.canAfford(balance.buyingPower(),100*contracts,plan.limit()));
     }
 
     private Path directory(String account) {

@@ -171,7 +171,7 @@ class JournalReplayTest {
             out.put("events",events);
             out.put("minutes",minutes);
             out.put("summary",Map.of("realized",s.realized(),"peak",s.peak,"drawdown",s.drawdown,"drawdownHalt",s.drawdownHalt,
-                    "profitHalt",s.profitHalt,"checks",s.checks,"open",s.positions.size(),"alerts",s.alerted.size()));
+                    "profitHalt",s.profitHalt,"targetHalt",s.targetHalt,"checks",s.checks,"open",s.positions.size(),"alerts",s.alerted.size()));
             var target=Path.of(Objects.toString(env("REPLAY_OUT"),"build/replay/"+date+".json"));
             if(target.getParent()!=null) Files.createDirectories(target.getParent());
             Files.writeString(target,json.writerWithDefaultPrettyPrinter().writeValueAsString(out));
@@ -216,7 +216,7 @@ class JournalReplayTest {
         if(entered) { outcome="TAKEN"; reason=""; }
         else if(s.alerted.contains(sig.key())) {
             outcome=alertedBefore.contains(sig.key())?"ALERTED EARLIER, NOT ENTERED":"ALERTED, NOT ENTERED";
-            if(s.entriesHalted()) reason="Session entries halted (profit goal, drawdown or limits)";
+            if(s.entriesHalted()) reason="Session entries halted (profit goal, target exit, drawdown or limits)";
             else if(s.rootOccupied(root) && !s.canAdd(sig.symbol(),sig.key())) reason=root+" position already open: "+
                     s.positions.values().stream().filter(p->OptionLedger.root(p.active).equals(root))
                             .map(p->p.active.plan().symbol().substring(root.length())+" "+OptionReport.setup(p.signal)).toList();
@@ -257,7 +257,7 @@ class JournalReplayTest {
                     Map.entry("target",l.target),Map.entry("flipStop",l.optionFlipStop),Map.entry("maxInitialRisk",l.optionMaxInitialRisk),
                     Map.entry("strongConfirmation",l.optionStrongConfirmation),Map.entry("continuationGate",l.continuationStockGate),
                     Map.entry("continuationMinAgree",l.continuationAgreement),Map.entry("stockEma",l.stockEma),Map.entry("stockTrend",l.stockTrend),
-                    Map.entry("rangeGate",l.rangeGate),Map.entry("orbFade",l.orbFade),Map.entry("freshStockStop",l.freshStockStop),Map.entry("newFlipAfterLoss",l.requireNewFlipAfterLoss),
+                    Map.entry("rangeGate",l.rangeGate),Map.entry("orbFade",l.orbFade),Map.entry("rangeMinutes",l.rangeMinutes),Map.entry("orbFadeRangeMinutes",l.orbFadeRangeMinutes),Map.entry("orbStMinutes",l.orbStMinutes),Map.entry("orbFadeStMinutes",l.orbFadeStMinutes),Map.entry("freshStockStop",l.freshStockStop),Map.entry("newFlipAfterLoss",l.requireNewFlipAfterLoss),
                     Map.entry("entrySt",l.entryPeriod+"/"+l.entryFactor),Map.entry("steps",l.steps.toString()),
                     Map.entry("volumeFilter",l.volumeFilter),Map.entry("stockStDirection",l.stockStDirection),
                     Map.entry("stockStMinutes",l.stockStMinutes)));

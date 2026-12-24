@@ -150,7 +150,14 @@ the editor. Only explicit portfolio, reconciliation and session settings belong 
 DirectionRules.GLOBAL. Account-level `contracts` (default 1, range 1–100) sets the
 quantity on every new CALL and PUT ticket. Open tickets keep the quantity stored
 at entry. Cash, buying power, P&L and broker reconciliation all use that ticket
-quantity. Test both sides, disabled states and old journal inheritance.
+quantity. Account-level `size-by-risk` defaults off. When on, `contracts` is the
+maximum and a new ticket uses the largest quantity that fits strategy cash,
+live buying power, and remaining daily drawdown for the initial stop-loss
+dollars. If 2 contracts do not fit, the engine tries 1 and skips the entry when
+1 does not fit. Off keeps the fixed `contracts` quantity. Account-level `stop-after-target` defaults off. When on, the first
+closed trade that exits at its profit target halts new entries for the session;
+open positions stay managed. Off keeps the prior behavior of continuing after a
+target exit. Test both sides, disabled states and old journal inheritance.
 Existing unprefixed settings remain defaults. Never migrate by writing live overrides.
 
 Stock + Option retains legacy checks. Custom allows independently switching EMA600,
@@ -271,7 +278,7 @@ strong option confirmation, flip-low stop with a 20% cap and independent paper a
 In the options journal, open **Play symbols & guardrails** and choose a direction. The active route and account remain controlled outside the editor. A saved
 change applies to the active engine on the next cycle, including open positions.
 
-- ORB is a stock entry gate under **Stock plays**, configurable for CALL and PUT via
+- ORB is a stock entry gate under **Breakout outside the range**, configurable for CALL and PUT via
   `call-orb-gate` and `put-orb-gate`. When enabled, require a confirmed underlying
   breakout in addition to the selected option setup, including on previews and manual
   bracket requests. Default 5 minutes from 09:30 ET, M1 confirmation. The first outside
@@ -284,13 +291,19 @@ change applies to the active engine on the next cycle, including open positions.
   explicit directional ORB value is saved. Option Only and Plain Option bypass stock
   gates. Stock and option indicators have separate journal groups. ORB market alert
   settings are independent.
-- Opening-range fade is a separate stock play under **Stock plays**, configurable for
-  CALL and PUT via `call-orb-fade` and `put-orb-fade`. Default off. It uses the same
-  `range-minutes` and `confirmation-minutes` as the breakout gate. It works only while
-  the completed stock close is inside the opening range. CALL needs a reversal from
-  ORL; PUT needs a rejection from ORH. A close outside the range ends the fade so the
-  breakout ORB play can apply when that gate is on. Fade alone cannot produce an
-  option entry.
+- Opening-range fade is a separate stock play under **Fade inside the range**, configurable for
+  CALL and PUT via `call-orb-fade` and `put-orb-fade`. Default off. Breakout range
+  length is `call-range-minutes` / `put-range-minutes`. Fade range length is
+  `call-orb-fade-range-minutes` / `put-orb-fade-range-minutes`. Both are 1–60 minutes
+  from 09:30 and can differ. An unset fade range keeps that side's breakout range.
+  Both plays share `confirmation-minutes`, which must divide each range. Fade works
+  only while the completed stock close is inside the fade range. CALL needs a reversal
+  from fade ORL; PUT needs a rejection from fade ORH. A close outside the fade range
+  ends the fade. Breakout ORB uses its own range. Fade alone cannot produce an
+  option entry. When the stock ST side gate is on, a confirmed fade uses
+  `call-orb-fade-st-minutes` / `put-orb-fade-st-minutes`, and a confirmed breakout
+  ORB uses `call-orb-st-minutes` / `put-orb-st-minutes`. Both default to 5 and must
+  divide 60. Other plays keep `stock-st-minutes`.
 - Underlying ST(7,3) entry checks use complete M1 and cached M15 source bars.
   Frames default to 1,5,15,30,60 minutes. Include 1 and use divisors of 60.
   Minimum room is 1.5 times the stock distance to M1 ST. Continuation requires

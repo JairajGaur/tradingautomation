@@ -12,7 +12,7 @@ final class OptionLimits {
     final LocalTime start,reversalIntradayStart;
     final boolean paperGuardrails,autoDistance,freshStockStop;
     final boolean rangeGate,orbFade,levels,levelExits,reconcileExternal;
-    final int rangeMinutes,confirmationMinutes;
+    final int rangeMinutes,orbFadeRangeMinutes,confirmationMinutes;
     final List<Integer> frames;
     final BigDecimal rewardRisk;
     final int minStockAdx,continuationAdx,continuationAgreement,continuationStPeriod,continuationEstablishMinutes,
@@ -26,6 +26,7 @@ final class OptionLimits {
     final List<Integer> continuationFrames;
     final String continuationMethod,continuationStAnchor;
     final boolean requireNewFlipAfterLoss;
+    final boolean stopAfterTarget,sizeByRisk;
     final int dailyTrades,lossStreak;
     final BigDecimal dailyLoss;
     final int depth,itm,positions,contracts,holdMinutes,quoteAge,active,minVolume,lastVolume,paperExitMinutes,orderSeconds,lateRetries;
@@ -42,7 +43,7 @@ final class OptionLimits {
     int symbolLimit(String root) { return Math.min(symbolLimits.getOrDefault(root,1),positions); }
     final String mode,entryPrice;
     final boolean stockEma,stockBreak,stockTrend,plain,stockFilters,stockStDirection;
-    final int stockStMinutes;
+    final int stockStMinutes,orbStMinutes,orbFadeStMinutes;
     final int entryPeriod,stopPeriod,fast,slow,greenBars;
     final BigDecimal entryFactor,stopFactor;
     OptionLimits side(int direction) { return direction>0?call:put; }
@@ -78,6 +79,10 @@ final class OptionLimits {
         stockStDirection=config.flag("stock-st-direction","false") && stockFilters;
         stockStMinutes=config.number("stock-st-minutes",5,1,60);
         if(60%stockStMinutes!=0) throw new IllegalArgumentException("stock-st-minutes");
+        orbStMinutes=config.number("orb-st-minutes",5,1,60);
+        if(60%orbStMinutes!=0) throw new IllegalArgumentException("orb-st-minutes");
+        orbFadeStMinutes=config.number("orb-fade-st-minutes",5,1,60);
+        if(60%orbFadeStMinutes!=0) throw new IllegalArgumentException("orb-fade-st-minutes");
         entryPeriod=config.number("entry-st-period",7,1,50);
         stopPeriod=config.number("stop-st-period",7,1,50);
         entryFactor=config.decimal("entry-st-factor","3");
@@ -104,8 +109,12 @@ final class OptionLimits {
         rangeGate=stockFilters && orbGate;
         orbFade=config.flag("orb-fade","false") && stockFilters;
         rangeMinutes=config.number("range-minutes",5,1,60);
+        String fadeRange=lookup.apply("orb-fade-range-minutes");
+        orbFadeRangeMinutes=fadeRange==null || fadeRange.isBlank() || fadeRange.equals("inherit")
+                ?rangeMinutes:config.number("orb-fade-range-minutes",rangeMinutes,1,60);
         confirmationMinutes=config.number("confirmation-minutes",1,1,30);
-        if(rangeMinutes%confirmationMinutes!=0) throw new IllegalArgumentException("Confirmation must divide opening range");
+        if(rangeMinutes%confirmationMinutes!=0 || orbFadeRangeMinutes%confirmationMinutes!=0)
+            throw new IllegalArgumentException("Confirmation must divide opening range");
         levels=config.flag("st-levels","false") && stockFilters;
         levelExits=config.flag("st-exits","false") && stockFilters;
         reconcileExternal=config.flag("external-closures","false");
@@ -170,6 +179,8 @@ final class OptionLimits {
         dailyTrades=config.number("daily-trade-limit",0,0,Integer.MAX_VALUE);
         lossStreak=config.number("max-consecutive-losses",0,0,Integer.MAX_VALUE);
         dailyLoss=config.decimal("daily-loss-limit","0");
+        stopAfterTarget=config.flag("stop-after-target","false");
+        sizeByRisk=config.flag("size-by-risk","false");
         depth=config.number("max-otm",2,0,20);
         itm=config.number("itm-strikes",0,0,com.trading.option.OptionContract.MAX_ITM_STRIKES); // in-the-money strikes scanned inside the at-the-money strike
         positions=config.number("max-positions",3,1,100);

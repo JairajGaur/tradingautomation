@@ -7,9 +7,9 @@ import java.util.function.Function;
 final class DirectionRules {
     private DirectionRules() {}
     static final Set<String> GLOBAL=Set.of("symbols","next-day-eligible","external-closures",
-            "paper-guardrails","initial-balance","max-positions","daily-profit-goal","daily-max-drawdown",
+            "paper-guardrails","initial-balance","max-positions","daily-profit-goal","daily-max-drawdown","stop-after-target",
             "max-positions-per-symbol","add-min-profit-pct","daily-trade-limit","daily-loss-limit","max-consecutive-losses","entry-start","roll-time",
-            "entry-end","exit-time","research-exit-minutes","max-quote-age-ms","protection-steps","contracts");
+            "entry-end","exit-time","research-exit-minutes","max-quote-age-ms","protection-steps","contracts","size-by-risk");
     static final Map<String,String> DEFAULTS=Map.ofEntries(
             Map.entry("mode","stock"),Map.entry("orb-gate","legacy"),Map.entry("stock-ema","true"),Map.entry("stock-break","true"),
             Map.entry("stock-trend","true"),Map.entry("entry-st-period","7"),Map.entry("entry-st-factor","3"),
@@ -32,7 +32,8 @@ final class DirectionRules {
             Map.entry("continuation-st-factor","2"),Map.entry("continuation-st-slope","true"),
             Map.entry("continuation-max-pullback-pct","30"),Map.entry("continuation-min-stock-adx","-1"),
             Map.entry("stock-st-direction","false"),Map.entry("stock-st-minutes","5"),
-            Map.entry("orb-fade","false"));
+            Map.entry("orb-fade","false"),Map.entry("orb-st-minutes","5"),
+            Map.entry("orb-fade-st-minutes","5"),Map.entry("orb-fade-range-minutes","5"));
     static List<String> fields(List<String> base) {
         var result=new ArrayList<>(base);
         result.addAll(DEFAULTS.keySet());
@@ -49,6 +50,12 @@ final class DirectionRules {
             if(GLOBAL.contains(key)) return lookup.apply(key);
             String value=lookup.apply(side+"-"+key);
             if(value!=null && !value.equals("inherit")) return value;
+            // An unset fade range keeps the side's current opening range until it is saved separately.
+            if(key.equals("orb-fade-range-minutes")) {
+                String shared=lookup.apply(key);
+                if(shared!=null && !shared.equals("inherit")) return shared;
+                return resolve(lookup,side).apply("range-minutes");
+            }
             return DEFAULTS.containsKey(key)?DEFAULTS.get(key):lookup.apply(key);
         };
     }
